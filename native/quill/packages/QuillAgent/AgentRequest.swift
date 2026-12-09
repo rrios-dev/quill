@@ -11,8 +11,10 @@ public enum AgentRequest: Codable, Equatable, Sendable {
     /// The apps that could hold a meeting now, and what Quill is doing.
     case meetingApps
     /// Start transcribing an app (nil: the one in a call), optionally in a language, and
-    /// stop on its own when the call ends.
-    case startListening(appID: String?, language: String?, stopWhenCallEnds: Bool)
+    /// stop on its own when the call ends; optionally with the meeting's name and the
+    /// people expected in it (J-30).
+    case startListening(appID: String?, language: String?, stopWhenCallEnds: Bool,
+                        title: String? = nil, participants: [String]? = nil)
     /// What Quill is transcribing, with the last `lines` lines heard.
     case listeningStatus(lines: Int)
     /// Stop transcribing and save the meeting.

@@ -562,6 +562,36 @@ final class MeetingFlowModel {
         coordinator.countUsage("voices_recognised", 1)
     }
 
+    /// People the user listed before or during the meeting that no voice is yet (J-30),
+    /// offered on the voices nobody recognised.
+    var unassignedExpected: [ExpectedPerson] {
+        let names = Dictionary(rows.filter { !$0.name.trimmingCharacters(in: .whitespaces).isEmpty }
+            .map { ($0.label, $0.name) }, uniquingKeysWith: { first, _ in first })
+        let people = Dictionary(rows.compactMap { row in row.personID.map { (row.label, $0) } },
+                                uniquingKeysWith: { first, _ in first })
+        return ExpectedPeople.unassigned(record.expected ?? [], names: names, people: people, directory: store.people())
+    }
+
+    /// Whether Quill keeps the voice of an expected person.
+    func knowsVoice(of person: ExpectedPerson) -> Bool {
+        ExpectedPeople.hasVoice(person, in: store.people())
+    }
+
+    /// The user answers who a voice is from the people they listed.
+    func assignExpected(_ id: UUID, to label: String) {
+        guard let person = record.expected?.first(where: { $0.id == id }),
+              let index = rows.firstIndex(where: { $0.label == label }) else { return }
+        rows[index].name = person.name
+        if let roleID = person.roleID {
+            rows[index].roleID = roleID
+            rows[index].roleRemembered = false
+        }
+        rows[index].personID = person.personID
+        commitPeople()
+        reload()
+        coordinator.countUsage("voices_from_expected", 1)
+    }
+
     /// The user picks which of the people with this name the voice is, or says it is
     /// someone new (`id` nil).
     func choosePerson(_ id: UUID?, for label: String) {

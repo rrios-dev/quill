@@ -167,6 +167,9 @@ struct QuillToolsTests {
         #expect(asked.request == .startListening(appID: nil, language: nil, stopWhenCallEnds: false))
         _ = try await run(tools.startListening, ["app_id": "teams", "language": "en_US", "stop_when_call_ends": true])
         #expect(asked.request == .startListening(appID: "teams", language: "en_US", stopWhenCallEnds: true))
+        _ = try await run(tools.startListening, ["title": "Kick-off", "participants": .array([.string("Fran"), .string("Ana")])])
+        #expect(asked.request == .startListening(appID: nil, language: nil, stopWhenCallEnds: false,
+                                                 title: "Kick-off", participants: ["Fran", "Ana"]))
         _ = try await run(tools.getListeningStatus)
         #expect(asked.request == .listeningStatus(lines: 20))
         let stopped = try await run(tools.stopListening)

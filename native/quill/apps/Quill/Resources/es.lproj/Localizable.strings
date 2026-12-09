@@ -531,6 +531,15 @@
 "live.mic.mutedInQuill" = "Has silenciado tu micro en Quill: no se transcribe lo que dices.";
 "live.voice.suggestion %@" = "¿%@?";
 "live.voice.suggestion.help %@ %@" = "%1$@ suena como %2$@: pulsa para ponerle su nombre";
+"live.expected.title" = "Participantes";
+"live.expected.add" = "Añadir";
+"live.expected.empty" = "¿Quién va a estar? Añádelos y Quill te preguntará qué voz es cada uno";
+"live.expected.known" = "Quill ya conoce su voz";
+"live.expected.remove %@" = "Quitar a %@";
+"live.voice.who" = "¿Quién es?";
+"live.voice.who.for %@" = "¿Quién es %@?";
+"live.voice.notHeard" = "No se ha oído en la última pasada; conserva su nombre";
+"people.voice.who" = "¿Es alguien de los que esperabas?";
 "live.lost.me" = "Se ha perdido el audio de tu micrófono: reconectando…";
 "label.me" = "Yo";
 "label.others" = "Los demás";

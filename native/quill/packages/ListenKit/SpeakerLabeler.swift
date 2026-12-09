@@ -17,6 +17,12 @@ import Foundation
 /// the last pass where it existed — with an optimal assignment, not a greedy one: a
 /// merged voice covers the returning one's time too, and greedily it would take its
 /// number.
+///
+/// A voice the user named is never lost to a pass (`label(_:keeping:)`). In a call with
+/// many people the passes merge and split voices more often, and a named voice that
+/// vanished for one pass came back unnamed, or never came back: the owner lost names
+/// given during a meeting (2026-12-09). The user's word outranks the clustering, so a
+/// named voice missing from a pass is carved back in where it last spoke.
 public struct SpeakerLabeler: Sendable {
     /// The last pass, with stable labels.
     public private(set) var turns: [SpeakerTurn] = []
@@ -27,7 +33,11 @@ public struct SpeakerLabeler: Sendable {
     public init() {}
 
     /// Relabels a pass so it continues the previous one.
-    public mutating func label(_ pass: [SpeakerTurn]) -> [SpeakerTurn] {
+    ///
+    /// - Parameter kept: labels the user named. One this pass lost (merged into another
+    ///   voice, or folded away as a minor one) gets its latest turns back, taken out of
+    ///   whichever voice covered them, so its name and its sentences stay where they were.
+    public mutating func label(_ pass: [SpeakerTurn], keeping kept: Set<String> = []) -> [SpeakerTurn] {
         let clusters = Self.firstAppearance(pass)
         let labels = evidence.keys.sorted()
         var mapping: [String: String] = [:]
@@ -55,9 +65,39 @@ public struct SpeakerLabeler: Sendable {
         }
         let known = Set(evidence.keys).union(mapping.values)
         next = max(next, (known.compactMap { Int($0.split(separator: "-").last ?? "") }.max() ?? 0) + 1)
-        turns = pass.map { SpeakerTurn(speaker: mapping[$0.speaker] ?? $0.speaker, start: $0.start, end: $0.end) }
+        var labelled = pass.map { SpeakerTurn(speaker: mapping[$0.speaker] ?? $0.speaker, start: $0.start, end: $0.end) }
+        let present = Set(labelled.map(\.speaker))
+        let restored = kept.subtracting(present).sorted().flatMap { evidence[$0] ?? [] }
+        if !restored.isEmpty { labelled = Self.overlaying(restored, on: labelled) }
+        turns = labelled
         for label in Set(turns.map(\.speaker)) { evidence[label] = turns.filter { $0.speaker == label } }
         return turns
+    }
+
+    /// Seconds a voice spoke in the last pass where it existed: what it last weighed,
+    /// for a voice missing from the latest pass. Zero for a label never seen.
+    public func lastSeconds(of label: String) -> Double {
+        (evidence[label] ?? []).reduce(0) { $0 + $1.end - $1.start }
+    }
+
+    /// `base` with `overlay`'s turns taking their time: every base turn loses what an
+    /// overlay turn covers, and the overlay turns are added. In order of start.
+    static func overlaying(_ overlay: [SpeakerTurn], on base: [SpeakerTurn]) -> [SpeakerTurn] {
+        let cuts = overlay.sorted { $0.start < $1.start }
+        var result: [SpeakerTurn] = []
+        for turn in base {
+            var pieces = [(turn.start, turn.end)]
+            for cut in cuts where cut.end > turn.start && cut.start < turn.end {
+                pieces = pieces.flatMap { piece -> [(Double, Double)] in
+                    var left: [(Double, Double)] = []
+                    if cut.start > piece.0 { left.append((piece.0, min(piece.1, cut.start))) }
+                    if cut.end < piece.1 { left.append((max(piece.0, cut.end), piece.1)) }
+                    return left.filter { $0.1 > $0.0 }
+                }
+            }
+            result += pieces.map { SpeakerTurn(speaker: turn.speaker, start: $0.0, end: $0.1) }
+        }
+        return (result + overlay).sorted { $0.start != $1.start ? $0.start < $1.start : $0.end < $1.end }
     }
 
     /// The voice speaking most during `start…end`, if any.

@@ -531,6 +531,15 @@
 "live.mic.mutedInQuill" = "You muted your microphone in Quill: what you say is not transcribed.";
 "live.voice.suggestion %@" = "%@?";
 "live.voice.suggestion.help %@ %@" = "%1$@ sounds like %2$@: click to give it their name";
+"live.expected.title" = "Participants";
+"live.expected.add" = "Add";
+"live.expected.empty" = "Who’s joining? Add them and Quill will ask which voice is whom";
+"live.expected.known" = "Quill already knows their voice";
+"live.expected.remove %@" = "Remove %@";
+"live.voice.who" = "Who is it?";
+"live.voice.who.for %@" = "Who is %@?";
+"live.voice.notHeard" = "Not heard in the last pass; it keeps its name";
+"people.voice.who" = "Is it one of the people you expected?";
 "live.lost.me" = "Lost the audio from your microphone: reconnecting…";
 "label.me" = "Me";
 "label.others" = "The others";

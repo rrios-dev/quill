@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// A meeting's name that can be changed where it is shown: a click (or the pencil that
-/// appears on hover) turns it into a field; Return or clicking away keeps the new name,
+/// A meeting's name that can be changed where it is shown: a click (or the pencil beside
+/// it, faint until hovered) turns it into a field; Return or clicking away keeps the new name,
 /// Escape keeps the old one. An empty name is not kept.
 struct EditableTitle: View {
     let title: String
@@ -33,7 +33,8 @@ struct EditableTitle: View {
                         Image(systemName: "pencil")
                             .font(.system(size: size * 0.55, weight: .semibold))
                             .foregroundStyle(.secondary)
-                            .opacity(hovering ? 1 : 0)
+                            // Always there: hidden until hover, the owner never found it (2026-12-09).
+                            .opacity(hovering ? 1 : 0.45)
                             .accessibilityHidden(true)
                     }
                     .contentShape(.rect)

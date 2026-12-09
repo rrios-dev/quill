@@ -27,6 +27,11 @@ public struct VoiceSample: Codable, Hashable, Sendable {
 public enum VoiceRecognition {
     /// Below this, a voice is not proposed as anybody.
     public static let threshold: Float = 0.6
+    /// Below this, a voice is not proposed as somebody the user said would be in the
+    /// meeting (`ExpectedPeople`). Still above every pair of different voices measured
+    /// (0.47), so the narrower field only lets through a voice heard on a worse line; the
+    /// proposal is a question either way.
+    public static let expectedThreshold: Float = 0.5
     /// A rejected proposal removes the person's samples at least this close to the voice:
     /// that close, they are the same voice, so the sample was named wrongly.
     public static let sameVoice: Float = 0.75
@@ -72,18 +77,21 @@ public enum VoiceRecognition {
     ///   - named: labels the user already named; they are not proposed and their people
     ///     are taken.
     ///   - rejected: label → people the user said it is not.
+    ///   - expected: people the user said would be in the meeting, proposed from
+    ///     `expectedThreshold`.
     public static func suggestions(
         voices: [String: Voiceprint],
         people: [Person],
         named: [String: UUID],
-        rejected: [String: [UUID]] = [:]
+        rejected: [String: [UUID]] = [:],
+        expected: Set<UUID> = []
     ) -> [String: Suggestion] {
         let taken = Set(named.values)
         var candidates: [(label: String, suggestion: Suggestion)] = []
         for (label, voice) in voices where named[label] == nil {
             for person in people where !taken.contains(person.id) && !(rejected[label] ?? []).contains(person.id) {
                 let similarity = similarity(voice, to: person)
-                if similarity >= threshold {
+                if similarity >= (expected.contains(person.id) ? expectedThreshold : threshold) {
                     candidates.append((label, Suggestion(personID: person.id, similarity: similarity)))
                 }
             }

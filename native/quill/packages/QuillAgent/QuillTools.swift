@@ -375,12 +375,16 @@ public struct QuillTools: Sendable {
                 "app_id": Schema.string("An id from list_meeting_apps (teams, zoom, chrome…). Default: the app in a call now."),
                 "language": Schema.string("The meeting's language as a locale (es_ES, en_US…). Default: the one in Quill's settings."),
                 "stop_when_call_ends": Schema.boolean("Stop and save on its own when the app leaves the call. Default false."),
+                "title": Schema.string("The meeting's name. Default: \"Reunión en <app>\"; the user can change it in the live panel."),
+                "participants": Schema.strings("Names of the people expected in the call. Quill links the ones it knows, proposes them for their voices and asks the user which voice is whom."),
             ]),
             annotations: Tool.Annotations(readOnly: false, idempotent: false, openWorld: false)
         ) { arguments in
             try await reply(to: .startListening(appID: try arguments.optionalString("app_id"),
                                                 language: try arguments.optionalString("language"),
-                                                stopWhenCallEnds: try arguments.optionalBool("stop_when_call_ends") ?? false))
+                                                stopWhenCallEnds: try arguments.optionalBool("stop_when_call_ends") ?? false,
+                                                title: try arguments.optionalString("title"),
+                                                participants: try arguments.optionalStrings("participants")))
         }
     }
 

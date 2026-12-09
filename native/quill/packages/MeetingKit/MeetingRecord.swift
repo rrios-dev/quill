@@ -25,6 +25,9 @@ public struct MeetingRecord: Codable, Identifiable, Hashable, Sendable {
     public var translationLanguage: String?
     /// Voice label → people the user said it is not: proposals not to make again.
     public var rejectedPeople: [String: [UUID]]?
+    /// Who the user said would be there, before or during the meeting (`ExpectedPeople`):
+    /// offered for the voices nobody recognised. Nil when nobody was listed.
+    public var expected: [ExpectedPerson]?
 
     public init(
         id: UUID = UUID(),

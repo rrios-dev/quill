@@ -376,6 +376,26 @@ private struct PersonCard: View {
                               tint: .orange,
                               onAccept: { model.acceptSuggestion(for: row.label) },
                               onReject: { model.rejectSuggestion(for: row.label) })
+            } else if row.label != "me", row.name.trimmingCharacters(in: .whitespaces).isEmpty,
+                      !model.unassignedExpected.isEmpty {
+                // The people listed for the call that no voice is yet (J-30).
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(MeetingCopy.t("people.voice.who")).font(.system(size: 12))
+                    FlowLayout(spacing: 6) {
+                        ForEach(model.unassignedExpected) { person in
+                            Button { model.assignExpected(person.id, to: row.label) } label: {
+                                if model.knowsVoice(of: person) {
+                                    Label(person.name, systemImage: "waveform")
+                                } else {
+                                    Text(person.name)
+                                }
+                            }
+                        }
+                    }
+                    .controlSize(.small)
+                }
+                .padding(8)
+                .background(entry.color.opacity(0.1), in: .rect(cornerRadius: 8))
             }
             if row.roleRemembered {
                 Text(MeetingCopy.t("people.role.remembered")).font(.system(size: 11)).foregroundStyle(.secondary)

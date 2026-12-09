@@ -396,7 +396,8 @@ public final class MeetingStore: @unchecked Sendable {
     /// Who each unnamed voice of `meeting` may be (`VoiceRecognition.suggestions`).
     public func suggestions(for meeting: MeetingRecord) -> [String: VoiceRecognition.Suggestion] {
         VoiceRecognition.suggestions(voices: VoiceRecognition.voices(of: meeting.transcript), people: people(),
-                                     named: meeting.people, rejected: meeting.rejectedPeople ?? [:])
+                                     named: meeting.people, rejected: meeting.rejectedPeople ?? [:],
+                                     expected: ExpectedPeople.directoryIDs(meeting.expected ?? []))
     }
 
     /// Voices of `meeting` that hold two people of the directory (`VoiceRecognition.splits`).

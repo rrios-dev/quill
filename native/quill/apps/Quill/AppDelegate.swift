@@ -30,6 +30,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let updates = UpdateCheck(repository: "rrios-dev/quill", currentVersion: AppDelegate.runningVersion,
                               interval: 4 * 3600)
     private let updateNotice = UpdateNoticeController()
+    /// Schedule, one-click install and its fallback, shared with Ámbar (AppCore).
+    private lazy var updater = UpdateCoordinator(
+        check: updates,
+        expectation: .init(bundleIdentifier: Bundle.main.bundleIdentifier ?? "dev.rrios.quill",
+                           teamIdentifier: QuillSupport.teamIdentifier, currentVersion: Self.runningVersion))
 
     private static var runningVersion: String {
         #if DEBUG
@@ -37,7 +42,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         #endif
         return Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
     }
-    private var updateTimer: Timer?
     /// Usage statistics, only with the user's yes (J-11).
     let usage = UsageReport(app: "quill", version: AppDelegate.runningVersion, allowedCounts: QuillUsage.counts,
                             endpoint: .init(url: QuillUsage.endpoint))
@@ -783,27 +787,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         #if DEBUG
         guard DebugHooks.updateCheckVersion != nil else { return }
         #endif
-        Task { await checkForUpdates() }
-        // Hourly and on waking: a Mac that sleeps through the night would otherwise wait
-        // for the next tick. `UpdateCheck` still asks GitHub only once its interval passed.
-        updateTimer = Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { [weak self] _ in
-            Task { @MainActor in await self?.checkForUpdates() }
+        updater.onChange = { [weak self] in
+            self?.showUpdateBadge()
+            self?.showUpdateNoticeIfNew()
         }
-        NSWorkspace.shared.notificationCenter.addObserver(
-            forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
-        ) { [weak self] _ in
-            Task { @MainActor in
-                // The network comes back a moment after the lid opens.
-                try? await Task.sleep(for: .seconds(20))
-                await self?.checkForUpdates()
-            }
-        }
+        // At launch, hourly and on waking; the network is asked every four hours at most.
+        updater.start()
     }
 
     func checkForUpdates(now force: Bool = false) async {
-        if force { await updates.checkNow() } else { await updates.checkIfDue() }
-        showUpdateBadge()
-        showUpdateNoticeIfNew()
+        if force { await updater.checkNow() } else { await updater.checkIfDue() }
     }
 
     /// The card in the corner, once per version — never while a meeting is recorded or
@@ -839,45 +832,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(skip)
     }
 
-    private var installingUpdate = false
-
     /// One click (J-13): the disk image is downloaded, checked (this team's signature,
     /// notarized, newer) and put in place of this app, which reopens. Anything that goes
     /// wrong opens the disk image instead, the drag of before. A meeting being recorded
     /// is never cut short by it.
     @objc func downloadUpdate() {
-        guard let update = updates.available, !installingUpdate else { return }
-        guard let image = update.download else {
-            NSWorkspace.shared.open(update.page)
-            return
-        }
+        guard updates.available != nil, !updater.isInstalling else { return }
         if meetings?.isListening == true {
             let alert = NSAlert()
             alert.messageText = String(localized: "update.install.meeting", bundle: .localized)
             alert.runModal()
             return
         }
-        installingUpdate = true
-        let installer = UpdateInstaller(expectation: .init(
-            bundleIdentifier: Bundle.main.bundleIdentifier ?? "dev.rrios.quill",
-            teamIdentifier: QuillSupport.teamIdentifier, currentVersion: Self.runningVersion))
-        let app = Bundle.main.bundleURL
         Task { @MainActor in
-            defer { installingUpdate = false }
-            do {
-                let version = try await installer.install(image: image, over: app)
-                log.info("updated to \(version); relaunching")
-                UpdateInstaller.relaunch(app)
-            } catch {
-                log.error("one-click update failed (\(error)); opening the disk image")
-                NSWorkspace.shared.open(image)
-            }
+            let result = await updater.install()
+            log.info("update: \(String(describing: result))")
         }
     }
 
     @objc private func skipUpdate() {
-        updates.skip()
-        showUpdateBadge()
+        updater.skip()
     }
 
     @objc private func startMeeting() { meetings?.startFromMenu() }

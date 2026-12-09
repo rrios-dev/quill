@@ -182,3 +182,21 @@ Installed over `/Applications/Quill.app` on 2026-11-05 for the owner's trial (by
 release build of this slice, same team signature; the previous 1.3.0 bundle is kept in
 `native/quill/build/rollback-2026-11-05/` of the main checkout.
 
+### 2026-12-09 — names kept through the live passes, and the people expected (J-30)
+
+The field report: in a call with many people, a live pass (every two minutes) lost voices
+the owner had already named, and some unnamed ones. Cause: the panel rebuilt its voices
+from each pass alone, so a voice merged into another or folded away as minor for one pass
+was dropped with its name; when it came back under its old label, nothing remembered the
+name. The final pass kept only names whose label it still heard.
+
+Now `SpeakerLabeler.label(_:keeping:)` takes the labels the user named, and a pass that
+lost one gets that voice's latest turns back, cut out of whichever voice covered them; the
+end of the meeting does the same, so the name stays on its sentences. The panel also keeps
+an unnamed voice that last spoke 15 s or more (the minor-voice limit), dimmed as not heard
+lately. Tests: `SpeakerLabelerTests`, `LiveVoicesTests`.
+
+The people expected (`ExpectedPeople`): listed in the live panel, kept in the record,
+proposed for a voice from `VoiceRecognition.expectedThreshold` (0.5; every pair of
+different voices measured so far is 0.47 or less), and offered on an unnamed voice as
+"¿Quién es?". Not measured on a real call yet: the owner's trial is the check.
