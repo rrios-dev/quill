@@ -616,6 +616,13 @@ public final class MeetingStore: @unchecked Sendable {
         return (builtIns + custom.filter { !builtInIDs.contains($0.id) }).map(localized)
     }
 
+    /// A focus as stored, not translated for the reader: what to change and save again, so
+    /// a built-in's shipped name is kept and keeps following the reader's language.
+    public func storedFocus(_ id: String) -> SynthesisFocus? {
+        let custom = read([SynthesisFocus].self, from: focusesFile) ?? []
+        return custom.last { $0.id == id } ?? SynthesisFocus.builtIns.first { $0.id == id }
+    }
+
     public func saveFocus(_ focus: SynthesisFocus) throws {
         var custom = read([SynthesisFocus].self, from: focusesFile) ?? []
         custom.removeAll { $0.id == focus.id }

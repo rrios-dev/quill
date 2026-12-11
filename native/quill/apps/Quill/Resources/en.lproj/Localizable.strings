@@ -510,7 +510,7 @@
 "live.discard" = "Discard";
 "live.hide" = "Hide";
 "live.finish" = "Finish";
-"live.voices.hint" = "Click a voice to give it a name and a role";
+"live.voices.hint" = "Click a person to give them a name and a role";
 "live.voice.edit %@" = "Name %@ and give a role";
 "live.voice.title %@" = "Who is %@?";
 "live.voice.name" = "Name";
@@ -529,15 +529,19 @@
 "live.mic.mutedInApp %@" = "You are muted in %@: what you say is not transcribed.";
 "live.mic.appReleased %@" = "%@ is not using your microphone: what you say is not transcribed.";
 "live.mic.mutedInQuill" = "You muted your microphone in Quill: what you say is not transcribed.";
-"live.voice.suggestion %@" = "%@?";
 "live.voice.suggestion.help %@ %@" = "%1$@ sounds like %2$@: click to give it their name";
 "live.expected.title" = "Participants";
 "live.expected.add" = "Add";
-"live.expected.empty" = "Who’s joining? Add them and Quill will ask which voice is whom";
+"live.expected.empty" = "Who’s joining? Add them with their role and Quill will ask which voice is whom";
 "live.expected.known" = "Quill already knows their voice";
 "live.expected.remove %@" = "Remove %@";
-"live.voice.who" = "Who is it?";
-"live.voice.who.for %@" = "Who is %@?";
+"live.people.add" = "Person";
+"live.person.pending" = "Hasn’t spoken yet";
+"live.person.title %@" = "Name and role of %@";
+"live.person.new" = "New participant…";
+"live.person.edit" = "Change name or role…";
+"live.person.suggested %@" = "It’s %@";
+"live.person.notSuggested %@" = "It isn’t %@";
 "live.voice.notHeard" = "Not heard in the last pass; it keeps its name";
 "people.voice.who" = "Is it one of the people you expected?";
 "live.lost.me" = "Lost the audio from your microphone: reconnecting…";
@@ -786,3 +790,16 @@
 "agents.log.refused" = "Refused";
 "agents.log.clear" = "Clear log";
 "agents.client.unknown" = "An agent";
+
+/* Meeting goals in the live panel (J-31) */
+"live.goals.title" = "Goals";
+"live.goals.empty" = "What is this meeting for? Add goals and Claude will steer by them";
+"live.goals.add" = "Goal";
+"live.goals.placeholder" = "Close the pilot date";
+"live.goals.remove %@" = "Remove “%@”";
+"live.goals.about" = "What it’s about";
+"live.goals.about.placeholder" = "Optional: a line or two of context";
+"live.goals.focus" = "Focus";
+"live.goals.focus.help" = "What the meeting is read with, live and in its synthesis";
+"focus.live" = "During the meeting";
+"focus.live.help" = "What to watch while people talk. An agent following the call points it out.";

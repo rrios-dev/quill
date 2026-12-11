@@ -28,6 +28,9 @@ public struct MeetingRecord: Codable, Identifiable, Hashable, Sendable {
     /// Who the user said would be there, before or during the meeting (`ExpectedPeople`):
     /// offered for the voices nobody recognised. Nil when nobody was listed.
     public var expected: [ExpectedPerson]?
+    /// What the user wants from the meeting — description, goals, focus (J-31). Nil when
+    /// none was given.
+    public var context: MeetingContext?
 
     public init(
         id: UUID = UUID(),
@@ -76,7 +79,8 @@ public struct MeetingRecord: Codable, Identifiable, Hashable, Sendable {
     /// Everything a search looks at.
     var searchableText: String {
         ([title, sourceApp] + transcript.segments.map(\.text) + syntheses.map(\.text)
-            + Array(transcript.names.values)).joined(separator: "\n")
+            + Array(transcript.names.values) + [context?.description ?? ""] + (context?.goals.map(\.text) ?? []))
+            .joined(separator: "\n")
     }
 }
 

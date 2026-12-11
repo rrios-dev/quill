@@ -97,12 +97,15 @@ final class AgentService {
             return await rewrite(text, with: profile)
         case .meetingApps:
             return meetings?.meetingAppsForAgent() ?? .failure("Meetings are unavailable in this Quill.")
-        case .startListening(let appID, let language, let stopWhenCallEnds, let title, let participants):
+        case .startListening(let appID, let language, let stopWhenCallEnds, let title, let participants, let context):
             guard let meetings else { return .failure("Meetings are unavailable in this Quill.") }
             return await meetings.startForAgent(appID: appID, language: language, stopWhenCallEnds: stopWhenCallEnds,
-                                                title: title, participants: participants ?? [])
-        case .listeningStatus(let lines):
-            return meetings?.statusForAgent(lines: lines) ?? .failure("Meetings are unavailable in this Quill.")
+                                                title: title, participants: participants ?? [], context: context)
+        case .listeningStatus(let lines, let since):
+            return meetings?.statusForAgent(lines: lines, since: since) ?? .failure("Meetings are unavailable in this Quill.")
+        case .setMeetingContext(let meetingID, let change):
+            return meetings?.setContextForAgent(meetingID: meetingID, change: change)
+                ?? .failure("Meetings are unavailable in this Quill.")
         case .stopListening:
             guard let meetings else { return .failure("Meetings are unavailable in this Quill.") }
             return await meetings.stopForAgent()

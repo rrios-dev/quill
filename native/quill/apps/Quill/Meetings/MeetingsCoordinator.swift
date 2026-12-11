@@ -55,6 +55,33 @@ final class MeetingsCoordinator {
         var heard = true
     }
 
+    /// One person in the live panel's row (J-32): someone the user listed, with the voice
+    /// they turned out to be once there is one, or a voice nobody listed. One list, so a
+    /// person not heard yet and a voice not named yet read as the same thing at two moments.
+    struct LivePerson: Identifiable, Equatable {
+        var expected: ExpectedPerson?
+        var voice: LiveVoice?
+        var id: String { expected.map { "expected-\($0.id)" } ?? "voice-\(voice?.label ?? "")" }
+        /// The role shown: the voice's, else the one given when the person was listed.
+        var roleID: String? { voice?.roleID ?? expected?.roleID }
+    }
+
+    /// The listed people in the order given, each with their voice when one is theirs,
+    /// then the voices nobody listed in the order they were first heard.
+    nonisolated static func people(expected: [ExpectedPerson], voices: [LiveVoice]) -> [LivePerson] {
+        var claimed = Set<String>()
+        var people: [LivePerson] = expected.map { person in
+            let voice = voices.first { voice in
+                !claimed.contains(voice.label) && ((person.personID != nil && voice.personID == person.personID)
+                    || (!voice.name.isEmpty && MeetingStore.fold(voice.name) == MeetingStore.fold(person.name)))
+            }
+            if let voice { claimed.insert(voice.label) }
+            return LivePerson(expected: person, voice: voice)
+        }
+        people += voices.filter { !claimed.contains($0.label) }.map { LivePerson(expected: nil, voice: $0) }
+        return people
+    }
+
     /// Live translation (macOS's on-device Translation framework): off when the meeting
     /// is in the user's language, waiting for the language pack when it is not on the
     /// Mac yet, or on.
@@ -83,6 +110,13 @@ final class MeetingsCoordinator {
     /// Who the user said is in the meeting (`ExpectedPeople`), before anyone speaks or as
     /// the meeting goes: kept with the meeting and offered for the voices.
     private(set) var expectedPeople: [ExpectedPerson] = []
+    /// What the user wants from the meeting being recorded — description, goals, focus —
+    /// set in the live panel or by an agent, kept with the meeting (J-31).
+    private(set) var liveContext = MeetingContext()
+    /// Every finished segment of the meeting being recorded, in the order it was heard:
+    /// what an agent following the call reads by line number (`since`), so it misses none.
+    /// The live panel keeps only the last lines.
+    private var heardLines: [TranscriptSegment] = []
     private var labeler = SpeakerLabeler()
     /// The live passes' models, once loaded: the end of the meeting uses them again.
     private var liveSeparator: SpeakerSeparator?
@@ -339,6 +373,7 @@ final class MeetingsCoordinator {
         dismissOffer()
         self.session = session
         liveLines = []
+        heardLines = []
         liveDrafts = [:]
         liveVocabulary = store.vocabulary()
         lostChannels = []
@@ -375,6 +410,7 @@ final class MeetingsCoordinator {
             id: inProgressID, title: meetingTitle(app: app),
             sourceApp: app.name, startedAt: started, duration: Date().timeIntervalSince(started), transcript: transcript)
         record.expected = expectedPeople.isEmpty ? nil : expectedPeople
+        record.context = liveContext.isEmpty ? nil : liveContext
         do {
             try store.saveInProgress(record)
         } catch {
@@ -451,6 +487,7 @@ final class MeetingsCoordinator {
         let line = LiveLine(id: nextLineID, segment: segment,
                             text: liveText(segment.text, label: segment.channel == .me ? "me" : nil))
         nextLineID += 1
+        heardLines.append(segment)
         liveLines.append(line)
         if liveLines.count > 80 { liveLines.removeFirst(liveLines.count - 80) }
         if segment.channel == .others { sentenceQueue?.yield(segment) }
@@ -665,7 +702,8 @@ final class MeetingsCoordinator {
         let trimmed = name.trimmingCharacters(in: .whitespaces)
         if MeetingStore.fold(trimmed) != MeetingStore.fold(liveVoices[index].name) { liveVoices[index].personID = nil }
         liveVoices[index].name = trimmed
-        liveVoices[index].roleID = roleID
+        // A voice named as someone listed takes the role given when they were listed.
+        liveVoices[index].roleID = roleID ?? expectedPeople.first { MeetingStore.fold($0.name) == MeetingStore.fold(trimmed) }?.roleID
         defer { rewriteLiveLines() }
         liveVoices[index].suggestion = nil
     }
@@ -707,6 +745,85 @@ final class MeetingsCoordinator {
 
     func removeExpected(_ id: UUID) {
         expectedPeople.removeAll { $0.id == id }
+    }
+
+    /// Everyone in the meeting as one row: listed people and voices heard (J-32).
+    var livePeople: [LivePerson] { Self.people(expected: expectedPeople, voices: liveVoices) }
+
+    /// Name and role changed from a person's chip: the listed person and their voice alike.
+    func editPerson(_ person: LivePerson, name: String, roleID: String?) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty || person.expected == nil else { return }
+        if let listed = person.expected, let index = expectedPeople.firstIndex(where: { $0.id == listed.id }) {
+            if MeetingStore.fold(trimmed) != MeetingStore.fold(listed.name) {
+                // Another name is another person: linked again to the directory, the id kept.
+                let resolved = ExpectedPeople.resolve(name: trimmed, roleID: roleID, in: store.people())
+                expectedPeople[index].name = resolved?.name ?? trimmed
+                expectedPeople[index].personID = resolved?.personID
+            }
+            expectedPeople[index].roleID = roleID
+        }
+        if let voice = person.voice {
+            nameLiveVoice(voice.label, name: trimmed, roleID: roleID)
+            if let index = liveVoices.firstIndex(where: { $0.label == voice.label }), let listed = person.expected,
+               let current = expectedPeople.first(where: { $0.id == listed.id }) {
+                liveVoices[index].personID = current.personID
+            }
+        }
+    }
+
+    /// "Lucía (Tech Lead)" entries an agent gives, as people to list, or what is wrong with
+    /// them: a role not in the catalogue is the agent's to fix before anything starts.
+    func expectedEntries(_ entries: [String]) -> Result<[(name: String, roleID: String?)], ContextError> {
+        let roles = store.roles()
+        var people: [(name: String, roleID: String?)] = []
+        for entry in entries {
+            let (name, roleText) = ExpectedPeople.parse(entry)
+            guard !name.isEmpty else { continue }
+            guard let roleText else { people.append((name, nil)); continue }
+            guard let role = ExpectedPeople.role(roleText, in: roles) else {
+                return .failure(ContextError("No role “\(roleText)” for \(name). Roles: "
+                    + roles.map(\.name).joined(separator: ", ") + "."))
+            }
+            people.append((name, role.id))
+        }
+        return .success(people)
+    }
+
+    /// "Lucía (Tech Lead), Andrés" for an agent.
+    var expectedForAgent: String {
+        let roles = store.roles()
+        return expectedPeople.map { person in
+            guard let role = roles.first(where: { $0.id == person.roleID }) else { return person.name }
+            return "\(person.name) (\(role.name))"
+        }.joined(separator: ", ")
+    }
+
+    // MARK: What the meeting is for (J-31)
+
+    func addLiveGoal(_ text: String) {
+        if liveContext.add(goals: [text]) > 0 { countUsage("meeting_goals", 1) }
+    }
+
+    func removeLiveGoal(_ id: UUID) {
+        liveContext.removeGoal(id)
+    }
+
+    func setLiveDescription(_ text: String) {
+        liveContext.description = MeetingContext.cleanDescription(text)
+    }
+
+    func setLiveFocus(_ id: String?) {
+        liveContext.focusID = id
+    }
+
+    /// The focuses a meeting can be read with, for the live panel's menu.
+    var focuses: [SynthesisFocus] { store.focuses() }
+
+    /// The focus the meeting being recorded is read with: its own, else the default.
+    var liveFocus: SynthesisFocus? {
+        let focuses = store.focuses()
+        return focuses.first { $0.id == (liveContext.focusID ?? preferences.defaultFocusID) } ?? focuses.first
     }
 
     /// Whether Quill keeps the voice of an expected person, so it can propose them.
@@ -940,6 +1057,14 @@ final class MeetingsCoordinator {
                 case .some(.none): break
                 case .none: log.error("end of meeting: voiceprints still running after \(printLimit); saved without them")
                 }
+                // A voice that holds two people, alike voices included, is told apart on
+                // the sentences' prints (VOICES.md, 2026-12-11). A named voice keeps its
+                // name on the half with more speech; the other half comes out unnamed.
+                let split = transcript.splittingMergedVoices()
+                if !split.splits.isEmpty {
+                    transcript = split.transcript
+                    log.notice("end of meeting: \(split.splits.count) voices held two people: \(split.splits.map { "\($0.from) → \($0.to) (\($0.moved))" }.joined(separator: ", "))")
+                }
                 let measured = transcript.segments.filter { $0.voiceprint != nil }
                 let reused = measured.filter { heard.print(from: $0.start, to: $0.end) != nil }.count
                 log.info("separation: \(separated - began) for \(Int(Double(samples.count) / AudioAccumulator.sampleRate)) s of audio; voiceprints: \(clock.now - separated), \(reused) of \(measured.count) measured during the meeting")
@@ -977,6 +1102,7 @@ final class MeetingsCoordinator {
             capturedSeconds: Dictionary(uniqueKeysWithValues: captured.map { ($0.key.rawValue, $0.value) })
         )
         record.expected = expectedPeople.isEmpty ? nil : expectedPeople
+        record.context = liveContext.isEmpty ? nil : liveContext
         // Written with the vocabulary of whoever said each sentence: everybody's, the
         // user's own, and that of people named during the meeting.
         record = store.applyingVocabulary(to: record)
@@ -999,6 +1125,8 @@ final class MeetingsCoordinator {
         liveVoices = []
         liveTitle = ""
         expectedPeople = []
+        liveContext = MeetingContext()
+        heardLines = []
         stopTranslation()
         openMeeting(record.id, step: .people)
         lastFinished = record.id
@@ -1017,6 +1145,8 @@ final class MeetingsCoordinator {
         liveVoices = []
         liveTitle = ""
         expectedPeople = []
+        liveContext = MeetingContext()
+        heardLines = []
         _ = await session.stop()
         stopMicrophoneGate()
         _ = session.takeOthersAudio()
@@ -1033,6 +1163,7 @@ final class MeetingsCoordinator {
         phase = .listening(app)
         listeningSince = Date().addingTimeInterval(-768)
         liveLines = segments.enumerated().map { LiveLine(id: $0.offset, segment: $0.element, text: $0.element.text) }
+        heardLines = segments
         showLivePanel(app: app)
     }
 
@@ -1073,9 +1204,9 @@ final class MeetingsCoordinator {
     }
     /// Snapshot support: the meeting named and its expected people listed (J-30), with a
     /// voice the last pass did not hear.
-    func debugExpected(title: String, names: [String], notHeard: String?) {
+    func debugExpected(title: String, people: [(name: String, roleID: String?)], notHeard: String?) {
         liveTitle = title
-        expectedPeople = names.map { ExpectedPerson(name: $0) }
+        expectedPeople = people.map { ExpectedPerson(name: $0.name, roleID: $0.roleID) }
         if let index = liveVoices.firstIndex(where: { $0.label == notHeard }) { liveVoices[index].heard = false }
     }
     /// Snapshot support: the microphone muted for `reason`, as the gate would say.
@@ -1148,7 +1279,21 @@ final class MeetingsCoordinator {
     /// `meetingAppsForAgent`, or by name), else the app in a call now. The user sees the
     /// live panel as when they start it themselves.
     func startForAgent(appID: String?, language: String?, stopWhenCallEnds: Bool,
-                       title: String? = nil, participants: [String] = []) async -> AgentReply {
+                       title: String? = nil, participants: [String] = [], context: ContextChange? = nil) async -> AgentReply {
+        // Checked before anything starts: a goal list too long or an unknown focus is the
+        // agent's to fix, not a meeting started without them.
+        var wanted = MeetingContext()
+        if let context {
+            switch context.applied(to: wanted, focusIDs: store.focuses().map(\.id)) {
+            case .success(let next): wanted = next
+            case .failure(let error): return .failure(error.message)
+            }
+        }
+        let listed: [(name: String, roleID: String?)]
+        switch expectedEntries(participants) {
+        case .success(let people): listed = people
+        case .failure(let error): return .failure(error.message)
+        }
         switch phase {
         case .listening(let app):
             return .failure("Quill is already transcribing \(app.name). stop_listening ends it first.")
@@ -1182,48 +1327,118 @@ final class MeetingsCoordinator {
         }
         stopsWhenCallEnds = stopWhenCallEnds
         if let title, !title.trimmingCharacters(in: .whitespaces).isEmpty { renameLive(title) }
-        for name in participants { addExpected(name: name, roleID: nil) }
+        for person in listed { addExpected(name: person.name, roleID: person.roleID) }
+        liveContext = wanted
         countUsage("meetings_started_by_agent", 1)
         let languageName = MeetingPreferences.languageName(language ?? preferences.localeIdentifier)
         return AgentReply(
             text: "Transcribing \(app.name) in \(languageName) as “\(meetingTitle(app: app))”. The user sees Quill's live panel."
-                + (expectedPeople.isEmpty ? "" : " Expected: \(expectedPeople.map(\.name).joined(separator: ", ")).")
+                + (expectedPeople.isEmpty ? "" : " Expected: \(expectedForAgent).")
+                + (liveContext.goals.isEmpty ? "" : " Goals: \(liveContext.goals.count).")
+                + " get_listening_status with since 0 follows it line by line."
                 + (stopWhenCallEnds ? " Quill stops and saves the meeting when the call ends; wait_for_meeting returns it."
                                     : " stop_listening ends it and saves the meeting."),
             details: ["state": "listening", "app": app.name, "language": languageName])
     }
 
-    /// What is being transcribed, with the last lines heard, for an agent.
-    func statusForAgent(lines count: Int) -> AgentReply {
-        guard case .listening = phase else { return AgentReply(text: agentState, details: ["state": agentStateName]) }
-        var lines = [agentState]
+    /// Lines an agent may read in one call with `since`.
+    nonisolated static let agentLinesPerCall = 400
+
+    /// The line numbers an agent gets: the last `last`, or from `since` on, at most
+    /// `agentLinesPerCall`. A `since` past the end gives none, and the next call asks again
+    /// from the end: nothing is skipped and nothing comes twice.
+    nonisolated static func agentRange(total: Int, last: Int, since: Int?) -> Range<Int> {
+        guard let since else { return max(0, total - max(0, last))..<total }
+        let from = min(max(0, since), total)
+        return from..<min(total, from + agentLinesPerCall)
+    }
+
+    /// What is being transcribed, for an agent: what the meeting is for, the voices, and
+    /// the last `count` lines heard, or every line from `since` on (J-31).
+    func statusForAgent(lines count: Int, since: Int? = nil) -> AgentReply {
+        guard case .listening(let app) = phase else { return AgentReply(text: agentState, details: ["state": agentStateName]) }
+        var lines = [agentState, "Meeting: " + meetingTitle(app: app)]
+        lines += liveContext.agentLines(focus: liveFocus)
         let voices = liveVoices.map { voice in
             (voice.name.isEmpty ? liveName(voice.label) : voice.name) + " (\(Int(voice.seconds)) s)"
         }
         if !voices.isEmpty { lines.append("Voices so far: " + voices.joined(separator: ", ")) }
         if !expectedPeople.isEmpty {
-            lines.append("Expected: " + expectedPeople.map(\.name).joined(separator: ", "))
+            lines.append("Expected: " + expectedForAgent)
         }
         if !lostChannels.isEmpty {
             lines.append("Warning: " + lostChannels.map { $0 == .me ? "the user's microphone" : "the others' audio" }
                 .joined(separator: " and ") + " stopped arriving; Quill is reconnecting.")
         }
         if let reason = microphoneMuted { lines.append("The user's microphone is not being transcribed (\(reason.rawValue)).") }
-        let shown = liveLines.suffix(max(0, count))
-        if !shown.isEmpty {
+        let range = Self.agentRange(total: heardLines.count, last: count, since: since)
+        if !range.isEmpty {
             lines.append("")
-            lines.append("Last \(shown.count) lines (live, before the voices are separated at the end):")
-            for line in shown {
-                let who = line.segment.channel == .me ? MeetingCopy.t("label.me")
-                    : line.speaker.map(liveName) ?? MeetingCopy.t("label.others")
-                lines.append("[\(MeetingCopy.clock(line.segment.start))] \(who): \(line.text)")
+            lines.append("Lines \(range.lowerBound)–\(range.upperBound - 1) of \(heardLines.count) (number · time · who: text; voices are provisional until the meeting is saved):")
+            for index in range {
+                let segment = heardLines[index]
+                let label: String? = segment.channel == .me ? "me" : labeler.speaker(from: segment.start, to: segment.end)
+                let who = segment.channel == .me ? MeetingCopy.t("label.me")
+                    : label.map(liveName) ?? MeetingCopy.t("label.others")
+                lines.append("\(index) · [\(MeetingCopy.clock(segment.start))] \(who): \(liveText(segment.text, label: label))")
             }
+        } else if since != nil {
+            lines.append("")
+            lines.append("No new lines since \(since ?? 0).")
+        }
+        if range.upperBound < heardLines.count {
+            lines.append("More: call again with since \(range.upperBound).")
         }
         for draft in [Channel.others, .me].compactMap({ liveDrafts[$0] }) {
             lines.append("(being said) " + (draft.channel == .me ? MeetingCopy.t("label.me") : MeetingCopy.t("label.others"))
                          + ": " + draft.text)
         }
-        return AgentReply(text: lines.joined(separator: "\n"), details: ["state": "listening"])
+        return AgentReply(text: lines.joined(separator: "\n"),
+                          details: ["state": "listening", "next_since": String(range.upperBound), "lines": String(heardLines.count)])
+    }
+
+    /// Names a meeting and sets what it is for, for an agent: the one being recorded, or a
+    /// saved one — through its open window when there is one, so nothing overwrites it.
+    func setContextForAgent(meetingID: UUID?, change: ContextChange) -> AgentReply {
+        let focusIDs = store.focuses().map(\.id)
+        guard let meetingID else {
+            guard case .listening(let app) = phase else {
+                return .failure("Quill is not transcribing. Pass meeting_id to change a saved meeting, or start_listening first.")
+            }
+            switch change.applied(to: liveContext, focusIDs: focusIDs) {
+            case .failure(let error): return .failure(error.message)
+            case .success(let next):
+                if next.goals.count > liveContext.goals.count { countUsage("meeting_goals", next.goals.count - liveContext.goals.count) }
+                liveContext = next
+            }
+            if let title = change.title { renameLive(title) }
+            return contextReply(title: meetingTitle(app: app), context: liveContext, live: true)
+        }
+        let open = meetingWindows[meetingID]?.flowModel
+        guard var record = open?.record ?? store.meeting(meetingID) else { return .failure("That meeting is no longer in Quill.") }
+        switch change.applied(to: record.context ?? MeetingContext(), focusIDs: focusIDs) {
+        case .failure(let error): return .failure(error.message)
+        case .success(let next): record.context = next.isEmpty ? nil : next
+        }
+        if let title = change.title?.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty { record.title = title }
+        if let open {
+            open.replaceContext(title: record.title, context: record.context)
+        } else {
+            do {
+                try store.save(record)
+            } catch {
+                return .failure("Quill could not save the meeting.")
+            }
+            meetingChanged()
+        }
+        return contextReply(title: record.title, context: record.context ?? MeetingContext(), live: false)
+    }
+
+    private func contextReply(title: String, context: MeetingContext, live: Bool) -> AgentReply {
+        let focus = context.focusID.flatMap { id in store.focuses().first { $0.id == id } }
+        let lines = ["“\(title)”" + (live ? ", being transcribed; the user sees this in the live panel." : ", saved; its next synthesis uses this.")]
+            + context.agentLines(focus: focus)
+        return AgentReply(text: lines.joined(separator: "\n"), details: ["title": title, "goals": String(context.goals.count)])
     }
 
     /// Stops transcribing for an agent and says where the meeting is.

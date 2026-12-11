@@ -21,10 +21,14 @@ public struct SynthesisFocus: Codable, Hashable, Identifiable, Sendable {
     /// pasted or read at a glance (a chat message, the user's own to-do list), where the
     /// line is noise; the weighting is still applied and stored with the synthesis.
     public var showsWeighting: Bool
+    /// What to watch while the meeting runs, in the user's words: what an agent following
+    /// the call keeps an eye on and points out (J-31). Empty: only the objective guides it.
+    public var live: String
 
     public init(id: String, name: String, objective: String = "", guidance: String, notes: String = "",
-                weighting: RoleWeighting = RoleWeighting(), showsWeighting: Bool = true) {
+                weighting: RoleWeighting = RoleWeighting(), showsWeighting: Bool = true, live: String = "") {
         self.id = id
+        self.live = live
         self.name = name
         self.objective = objective
         self.guidance = guidance
@@ -33,7 +37,7 @@ public struct SynthesisFocus: Codable, Hashable, Identifiable, Sendable {
         self.showsWeighting = showsWeighting
     }
 
-    enum CodingKeys: String, CodingKey { case id, name, objective, guidance, notes, weighting, showsWeighting }
+    enum CodingKeys: String, CodingKey { case id, name, objective, guidance, notes, weighting, showsWeighting, live }
 
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -44,6 +48,7 @@ public struct SynthesisFocus: Codable, Hashable, Identifiable, Sendable {
         notes = try container.decodeIfPresent(String.self, forKey: .notes) ?? ""
         weighting = try container.decodeIfPresent(RoleWeighting.self, forKey: .weighting) ?? RoleWeighting()
         showsWeighting = try container.decodeIfPresent(Bool.self, forKey: .showsWeighting) ?? true
+        live = try container.decodeIfPresent(String.self, forKey: .live) ?? ""
     }
 
     /// The base for a focus the user creates: their objective and notes carry it.

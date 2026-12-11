@@ -46,10 +46,11 @@ public struct Synthesizer: Sendable {
         participants: [Participant] = [],
         outputLanguage: String? = nil,
         user: String? = nil,
-        userVoice: String = "Yo"
+        userVoice: String = "Yo",
+        context: MeetingContext? = nil
     ) async throws -> Outcome {
         let instructions = Self.instructions(for: focus, participants: participants, outputLanguage: outputLanguage,
-                                             user: user, userVoice: userVoice)
+                                             user: user, userVoice: userVoice, context: context)
         let budget = inputBudget(instructions: instructions)
         let chunks = Self.chunks(of: transcript, maxTokens: budget)
         if chunks.count <= 1 {
@@ -108,8 +109,10 @@ public struct Synthesizer: Sendable {
     ///     was held in another one; nil writes in the transcript's language.
     ///   - user: the user's name; nil when unknown.
     ///   - userVoice: the transcript's label for the user's own voice.
+    ///   - context: what the user wants from the meeting (J-31): its description and goals.
     static func instructions(for focus: SynthesisFocus, participants: [Participant] = [],
-                             outputLanguage: String? = nil, user: String? = nil, userVoice: String = "Yo") -> String {
+                             outputLanguage: String? = nil, user: String? = nil, userVoice: String = "Yo",
+                             context: MeetingContext? = nil) -> String {
         func oneLine(_ text: String?) -> String? {
             text.map { String($0.split(whereSeparator: \.isNewline).first ?? "").prefix(80).description }
                 .flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 }
@@ -193,6 +196,9 @@ public struct Synthesizer: Sendable {
         let notes = focus.notes.trimmingCharacters(in: .whitespacesAndNewlines)
         if !notes.isEmpty {
             text += "\n\nThe user's own guidance for this focus, which refines the above:\n\(notes)"
+        }
+        if let block = context?.promptBlock {
+            text += "\n\n" + block
         }
         return text
     }

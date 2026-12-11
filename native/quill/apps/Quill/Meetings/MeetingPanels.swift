@@ -4,6 +4,7 @@ import GlassUI
 import ListenKit
 import MeetingKit
 import SwiftUI
+import SynthesisKit
 import Translation
 
 /// A floating glass panel near the menu bar, as the picker's: never takes the user out
@@ -158,10 +159,8 @@ struct LiveView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
-            ExpectedPeopleRow(coordinator: coordinator)
-            if !coordinator.liveVoices.isEmpty {
-                voices
-            }
+            PeopleRow(coordinator: coordinator)
+            MeetingGoalsRow(coordinator: coordinator)
             Divider().opacity(0.4)
             transcript
             Divider().opacity(0.4)
@@ -234,22 +233,6 @@ struct LiveView: View {
         case .mutedInApp: String(localized: "live.mic.mutedInApp \(app)", bundle: .localized)
         case .appReleasedMicrophone: String(localized: "live.mic.appReleased \(app)", bundle: .localized)
         case .mutedInQuill: MeetingCopy.t("live.mic.mutedInQuill")
-        }
-    }
-
-    /// The voices heard so far, each a chip to name and give a role to as the meeting goes.
-    private var voices: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                ForEach(coordinator.liveVoices) { voice in
-                    VoiceChip(coordinator: coordinator, voice: voice)
-                }
-                if coordinator.liveVoices.contains(where: { $0.name.isEmpty }) {
-                    Text(MeetingCopy.t("live.voices.hint")).font(.system(size: 11)).foregroundStyle(.secondary)
-                }
-            }
-            .padding(.horizontal, Metrics.Inset.panel)
-            .padding(.bottom, Metrics.Spacing.snug)
         }
     }
 
@@ -405,153 +388,24 @@ struct LiveView: View {
     }
 }
 
-/// A voice in the live panel: its colour, its name or "Persona N", and on click a small
-/// form to name it and give it a role. Carried into the meeting when it ends.
-private struct VoiceChip: View {
+/// What the meeting is for (J-31): the focus it is read with, its goals and what it is
+/// about, set here or by an agent before or while people speak.
+private struct MeetingGoalsRow: View {
     let coordinator: MeetingsCoordinator
-    let voice: MeetingsCoordinator.LiveVoice
     @State private var editing = false
-    @State private var name = ""
-    @State private var roleID: String?
-
-    var body: some View {
-        let color = SpeakerColors.color(for: voice.label)
-        let title = coordinator.liveName(voice.label)
-        HStack(spacing: 4) {
-            chip(title: title, color: color)
-                .opacity(voice.heard ? 1 : 0.55)
-                .help(voice.heard ? "" : MeetingCopy.t("live.voice.notHeard"))
-            if let person = voice.suggestion {
-                suggestion(person, title: title, color: color)
-            } else if voice.name.isEmpty, !coordinator.unassignedExpected.isEmpty {
-                whoIsIt(color: color)
-            }
-        }
-    }
-
-    /// "Who is it?": the people the user listed that no voice is yet, those Quill has
-    /// never heard first.
-    private func whoIsIt(color: Color) -> some View {
-        Menu {
-            ForEach(coordinator.unassignedExpected) { person in
-                Button {
-                    coordinator.assignExpected(person.id, to: voice.label)
-                } label: {
-                    if coordinator.knowsVoice(of: person) {
-                        Label(person.name, systemImage: "waveform")
-                    } else {
-                        Text(person.name)
-                    }
-                }
-            }
-        } label: {
-            Text(MeetingCopy.t("live.voice.who")).font(.system(size: 11, weight: .semibold))
-        }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.visible)
-        .fixedSize()
-        .padding(.horizontal, 6).padding(.vertical, 2)
-        .background(color.opacity(0.1), in: .capsule)
-        .accessibilityLabel(String(localized: "live.voice.who.for \(coordinator.liveName(voice.label))", bundle: .localized))
-    }
-
-    private func chip(title: String, color: Color) -> some View {
-        Button {
-            name = voice.name
-            roleID = voice.roleID
-            editing = true
-        } label: {
-            HStack(spacing: 5) {
-                Text(title.first.map { String($0).uppercased() } ?? "?")
-                    .font(.system(size: 9, weight: .bold, design: .rounded))
-                    .foregroundStyle(.white)
-                    .frame(width: 16, height: 16)
-                    .background(color, in: .circle)
-                Text(title).font(.system(size: 12, weight: .semibold))
-                if let roleID = voice.roleID, let role = coordinator.roles.first(where: { $0.id == roleID }) {
-                    Text(role.name).font(.system(size: 11)).foregroundStyle(.secondary)
-                }
-                if voice.name.isEmpty {
-                    Image(systemName: "pencil").font(.system(size: 9)).foregroundStyle(.secondary)
-                }
-            }
-            .padding(.leading, 3).padding(.trailing, 8).padding(.vertical, 3)
-            .background(color.opacity(0.15), in: .capsule)
-            .fixedSize()
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(String(localized: "live.voice.edit \(title)", bundle: .localized))
-        .popover(isPresented: $editing, arrowEdge: .bottom) {
-            VStack(alignment: .leading, spacing: 10) {
-                Text(String(localized: "live.voice.title \(title)", bundle: .localized)).font(.system(size: 13, weight: .semibold))
-                TextField(MeetingCopy.t("live.voice.name"), text: $name)
-                    .textFieldStyle(.roundedBorder)
-                    .frame(width: 220)
-                    .onSubmit(save)
-                Picker(MeetingCopy.t("people.role"), selection: $roleID) {
-                    Text(MeetingCopy.t("people.role.none")).tag(String?.none)
-                    ForEach(coordinator.roles) { role in Text(role.name).tag(Optional(role.id)) }
-                }
-                .frame(width: 220)
-                HStack {
-                    Spacer()
-                    Button(MeetingCopy.t("live.voice.save"), action: save)
-                        .keyboardShortcut(.defaultAction)
-                        .buttonStyle(.borderedProminent)
-                }
-            }
-            .padding(14)
-        }
-    }
-
-    private func suggestion(_ person: MeetingFlowModel.KnownPerson, title: String, color: Color) -> some View {
-        HStack(spacing: 2) {
-            Button {
-                coordinator.acceptLiveSuggestion(voice.label)
-            } label: {
-                Label(String(localized: "live.voice.suggestion \(person.name)", bundle: .localized), systemImage: "waveform")
-                    .font(.system(size: 11, weight: .semibold))
-            }
-            .help(String(localized: "live.voice.suggestion.help \(title) \(person.name)", bundle: .localized))
-            Button {
-                coordinator.rejectLiveSuggestion(voice.label)
-            } label: {
-                Image(systemName: "xmark").font(.system(size: 9, weight: .bold))
-            }
-            .help(MeetingCopy.t("people.voice.no"))
-            .accessibilityLabel(MeetingCopy.t("people.voice.no"))
-        }
-        .buttonStyle(.borderless)
-        .padding(.horizontal, 6).padding(.vertical, 3)
-        .background(color.opacity(0.1), in: .capsule)
-        .fixedSize()
-    }
-
-    private func save() {
-        coordinator.nameLiveVoice(voice.label, name: name, roleID: roleID)
-        editing = false
-    }
-}
-
-/// Who the user says is in the call, listed before anyone speaks or as the meeting goes
-/// (J-30): each person with the colour of the voice they turned out to be, and a waveform
-/// when Quill knows their voice from an earlier meeting. Unnamed voices then ask
-/// "who is it?" with these names, and known voices are proposed sooner.
-private struct ExpectedPeopleRow: View {
-    let coordinator: MeetingsCoordinator
-    @State private var adding = false
-    @State private var name = ""
-    @State private var roleID: String?
+    @State private var goal = ""
+    @State private var about = ""
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
-                Image(systemName: "person.2").font(.system(size: 11)).foregroundStyle(.secondary)
-                    .accessibilityLabel(MeetingCopy.t("live.expected.title"))
-                ForEach(coordinator.expectedPeople) { person in chip(person) }
+                Image(systemName: "target").font(.system(size: 11)).foregroundStyle(.secondary)
+                    .accessibilityLabel(MeetingCopy.t("live.goals.title"))
+                focusMenu
+                ForEach(coordinator.liveContext.goals) { goal in chip(goal) }
                 addButton
-                if coordinator.expectedPeople.isEmpty {
-                    Text(MeetingCopy.t("live.expected.empty")).font(.system(size: 11)).foregroundStyle(.secondary)
+                if coordinator.liveContext.goals.isEmpty {
+                    Text(MeetingCopy.t("live.goals.empty")).font(.system(size: 11)).foregroundStyle(.secondary)
                 }
             }
             .padding(.horizontal, Metrics.Inset.panel)
@@ -559,30 +413,128 @@ private struct ExpectedPeopleRow: View {
         }
     }
 
-    private func chip(_ person: ExpectedPerson) -> some View {
-        let voice = coordinator.voice(of: person)
-        let color = voice.map { SpeakerColors.color(for: $0.label) } ?? .secondary
-        return HStack(spacing: 4) {
-            Circle().fill(color).frame(width: 7, height: 7).accessibilityHidden(true)
-            Text(person.name).font(.system(size: 12, weight: .medium))
-            if let roleID = person.roleID, let role = coordinator.roles.first(where: { $0.id == roleID }) {
-                Text(role.name).font(.system(size: 11)).foregroundStyle(.secondary)
+    private var focusMenu: some View {
+        Menu {
+            ForEach(coordinator.focuses) { focus in
+                Button {
+                    coordinator.setLiveFocus(focus.id)
+                } label: {
+                    if focus.id == coordinator.liveFocus?.id { Label(focus.name, systemImage: "checkmark") } else { Text(focus.name) }
+                }
             }
-            if coordinator.knowsVoice(of: person) {
-                Image(systemName: "waveform").font(.system(size: 9)).foregroundStyle(.secondary)
-                    .help(MeetingCopy.t("live.expected.known"))
-                    .accessibilityLabel(MeetingCopy.t("live.expected.known"))
-            }
-            Button { coordinator.removeExpected(person.id) } label: {
+        } label: {
+            Text(coordinator.liveFocus?.name ?? MeetingCopy.t("live.goals.focus"))
+                .font(.system(size: 12, weight: .medium))
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .help(MeetingCopy.t("live.goals.focus.help"))
+        .accessibilityLabel(MeetingCopy.t("live.goals.focus"))
+    }
+
+    private func chip(_ goal: MeetingGoal) -> some View {
+        HStack(spacing: 4) {
+            Text(goal.text).font(.system(size: 12)).lineLimit(1)
+            Button { coordinator.removeLiveGoal(goal.id) } label: {
                 Image(systemName: "xmark").font(.system(size: 8, weight: .bold)).foregroundStyle(.secondary)
             }
             .buttonStyle(.borderless)
-            .help(String(localized: "live.expected.remove \(person.name)", bundle: .localized))
-            .accessibilityLabel(String(localized: "live.expected.remove \(person.name)", bundle: .localized))
+            .help(String(localized: "live.goals.remove \(goal.text)", bundle: .localized))
+            .accessibilityLabel(String(localized: "live.goals.remove \(goal.text)", bundle: .localized))
         }
-        .padding(.leading, 6).padding(.trailing, 5).padding(.vertical, 3)
-        .background(color.opacity(voice == nil ? 0.08 : 0.15), in: .capsule)
+        .padding(.leading, 7).padding(.trailing, 5).padding(.vertical, 3)
+        .background(.tint.opacity(0.12), in: .capsule)
+        .frame(maxWidth: 260)
         .fixedSize()
+    }
+
+    private var addButton: some View {
+        Button {
+            goal = ""
+            about = coordinator.liveContext.description
+            editing = true
+        } label: {
+            Label(MeetingCopy.t("live.goals.add"), systemImage: "plus")
+                .font(.system(size: 11, weight: .semibold))
+        }
+        .buttonStyle(.borderless)
+        .fixedSize()
+        .popover(isPresented: $editing, arrowEdge: .bottom) { form }
+    }
+
+    /// Stays open after each goal, so the whole list goes in one go.
+    private var form: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(MeetingCopy.t("live.goals.title")).font(.system(size: 13, weight: .semibold))
+            TextField(MeetingCopy.t("live.goals.placeholder"), text: $goal)
+                .textFieldStyle(.roundedBorder)
+                .frame(width: 280)
+                .onSubmit(add)
+            if !coordinator.liveContext.goals.isEmpty {
+                VStack(alignment: .leading, spacing: 3) {
+                    ForEach(Array(coordinator.liveContext.goals.enumerated()), id: \.element.id) { index, goal in
+                        Text("\(index + 1). \(goal.text)").font(.system(size: 12)).foregroundStyle(.secondary)
+                    }
+                }
+                .frame(width: 280, alignment: .leading)
+            }
+            Text(MeetingCopy.t("live.goals.about")).font(.system(size: 12, weight: .medium))
+            TextField(MeetingCopy.t("live.goals.about.placeholder"), text: $about, axis: .vertical)
+                .textFieldStyle(.roundedBorder)
+                .lineLimit(2...5)
+                .frame(width: 280)
+                .onChange(of: about) { _, text in coordinator.setLiveDescription(text) }
+            HStack {
+                Spacer()
+                Button(MeetingCopy.t("live.goals.add"), action: add)
+                    .keyboardShortcut(.defaultAction)
+                    .buttonStyle(.borderedProminent)
+                    .disabled(MeetingContext.cleanGoal(goal) == nil
+                              || coordinator.liveContext.goals.count >= MeetingContext.maximumGoals)
+            }
+        }
+        .padding(14)
+    }
+
+    private func add() {
+        coordinator.addLiveGoal(goal)
+        goal = ""
+    }
+}
+
+/// Everyone in the call in one row (J-30, J-32): the people the user listed, before anyone
+/// speaks or as the meeting goes, and the voices heard. A listed person turns into their
+/// voice's colour once a voice is theirs; until then they show outlined, not heard yet.
+/// Each name is its own menu (J-33): an unnamed voice offers the listed names or a new
+/// participant, and known voices are proposed sooner. Each person carries a role from the moment they are listed.
+private struct PeopleRow: View {
+    let coordinator: MeetingsCoordinator
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var adding = false
+    @State private var name = ""
+    @State private var roleID: String?
+
+    var body: some View {
+        let people = coordinator.livePeople
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                Image(systemName: "person.2").font(.system(size: 11)).foregroundStyle(.secondary)
+                    .accessibilityLabel(MeetingCopy.t("live.expected.title"))
+                ForEach(people) { person in
+                    LivePersonChip(coordinator: coordinator, person: person)
+                        .transition(.opacity.combined(with: .scale(scale: 0.9)))
+                }
+                addButton
+                if people.isEmpty {
+                    Text(MeetingCopy.t("live.expected.empty")).font(.system(size: 11)).foregroundStyle(.secondary)
+                } else if people.contains(where: { $0.voice?.name.isEmpty == true }) {
+                    Text(MeetingCopy.t("live.voices.hint")).font(.system(size: 11)).foregroundStyle(.secondary)
+                }
+            }
+            .padding(.horizontal, Metrics.Inset.panel)
+            .padding(.bottom, Metrics.Spacing.snug)
+            .animation(reduceMotion ? nil : .snappy, value: people)
+        }
     }
 
     private var addButton: some View {
@@ -591,7 +543,7 @@ private struct ExpectedPeopleRow: View {
             roleID = nil
             adding = true
         } label: {
-            Label(MeetingCopy.t("live.expected.add"), systemImage: "plus")
+            Label(MeetingCopy.t("live.people.add"), systemImage: "plus")
                 .font(.system(size: 11, weight: .semibold))
         }
         .buttonStyle(.borderless)
@@ -659,5 +611,160 @@ private struct ExpectedPeopleRow: View {
         coordinator.addExpected(name: name, roleID: roleID)
         name = ""
         roleID = nil
+    }
+}
+
+/// A person in the live panel's row (J-32, J-33): their voice's colour and initial once one
+/// is theirs, outlined while not heard yet; their name or "Persona N"; their role. The name
+/// itself is the menu: who Quill thinks the voice is, the people listed that no voice is
+/// yet, a new participant, or changing the name and role — no second chip beside it.
+private struct LivePersonChip: View {
+    let coordinator: MeetingsCoordinator
+    let person: MeetingsCoordinator.LivePerson
+    @State private var editing = false
+    @State private var name = ""
+    @State private var roleID: String?
+
+    private var title: String {
+        if let voice = person.voice { return coordinator.liveName(voice.label) }
+        return person.expected?.name ?? ""
+    }
+
+    /// Listed, and no voice is theirs yet.
+    private var pending: Bool { person.voice == nil }
+
+    var body: some View {
+        let color = person.voice.map { SpeakerColors.color(for: $0.label) } ?? .secondary
+        let role = person.roleID.flatMap { id in coordinator.roles.first { $0.id == id } }
+        let notHeard = person.voice.map { !$0.heard } ?? false
+        Menu {
+            menuItems
+        } label: {
+            HStack(spacing: 5) {
+                Text(title.first.map { String($0).uppercased() } ?? "?")
+                    .font(.system(size: 9, weight: .bold, design: .rounded))
+                    .foregroundStyle(pending ? AnyShapeStyle(.secondary) : AnyShapeStyle(.white))
+                    .frame(width: 16, height: 16)
+                    .background(pending ? AnyShapeStyle(.clear) : AnyShapeStyle(color), in: .circle)
+                    .overlay(Circle().strokeBorder(.secondary, style: StrokeStyle(lineWidth: 1, dash: [2, 2]))
+                        .opacity(pending ? 0.7 : 0))
+                Text(title).font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(pending ? .secondary : .primary)
+                if let role {
+                    Text(role.name).font(.system(size: 11)).foregroundStyle(.secondary)
+                }
+                // Quill thinks it knows this voice, or knows the listed person's voice.
+                if person.voice?.suggestion != nil {
+                    Image(systemName: "waveform").font(.system(size: 9, weight: .semibold)).foregroundStyle(.tint)
+                } else if let listed = person.expected, pending, coordinator.knowsVoice(of: listed) {
+                    Image(systemName: "waveform").font(.system(size: 9)).foregroundStyle(.secondary)
+                }
+                Image(systemName: "chevron.down").font(.system(size: 8, weight: .semibold)).foregroundStyle(.secondary)
+            }
+            .padding(.leading, 3).padding(.trailing, 8).padding(.vertical, 3)
+            .background(pending ? AnyShapeStyle(.clear) : AnyShapeStyle(color.opacity(0.15)), in: .capsule)
+            .overlay(Capsule().strokeBorder(.secondary.opacity(0.35), style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
+                .opacity(pending ? 1 : 0))
+            .contentShape(.capsule)
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .opacity(notHeard ? 0.55 : 1)
+        .help(help)
+        .accessibilityLabel(String(localized: "live.voice.edit \(title)", bundle: .localized))
+        .popover(isPresented: $editing, arrowEdge: .bottom) { form }
+    }
+
+    private var help: String {
+        if let known = person.voice?.suggestion {
+            return String(localized: "live.voice.suggestion.help \(title) \(known.name)", bundle: .localized)
+        }
+        if pending { return MeetingCopy.t("live.person.pending") }
+        if person.voice?.heard == false { return MeetingCopy.t("live.voice.notHeard") }
+        return ""
+    }
+
+    @ViewBuilder private var menuItems: some View {
+        if let voice = person.voice {
+            if let known = voice.suggestion {
+                Button {
+                    coordinator.acceptLiveSuggestion(voice.label)
+                } label: {
+                    Label(String(localized: "live.person.suggested \(known.name)", bundle: .localized), systemImage: "waveform")
+                }
+                Button(String(localized: "live.person.notSuggested \(known.name)", bundle: .localized)) {
+                    coordinator.rejectLiveSuggestion(voice.label)
+                }
+                Divider()
+            }
+            let listed = coordinator.unassignedExpected
+            if !listed.isEmpty {
+                Section(MeetingCopy.t("live.expected.title")) {
+                    ForEach(listed) { other in
+                        Button {
+                            coordinator.assignExpected(other.id, to: voice.label)
+                        } label: {
+                            if coordinator.knowsVoice(of: other) {
+                                Label(other.name, systemImage: "waveform")
+                            } else {
+                                Text(other.name)
+                            }
+                        }
+                    }
+                }
+                Divider()
+            }
+            Button(MeetingCopy.t("live.person.new")) { open(name: "", roleID: nil) }
+            if !voice.name.isEmpty {
+                Button(MeetingCopy.t("live.person.edit")) { open(name: voice.name, roleID: person.roleID) }
+            }
+        } else if let listed = person.expected {
+            Button(MeetingCopy.t("live.person.edit")) { open(name: listed.name, roleID: person.roleID) }
+            Divider()
+            Button(String(localized: "live.expected.remove \(listed.name)", bundle: .localized), role: .destructive) {
+                coordinator.removeExpected(listed.id)
+            }
+        }
+    }
+
+    private func open(name: String, roleID: String?) {
+        self.name = name
+        self.roleID = roleID
+        // After the menu has closed, or the popover has nothing to anchor to.
+        DispatchQueue.main.async { editing = true }
+    }
+
+    private var form: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(person.voice?.name.isEmpty == true && person.expected == nil
+                 ? String(localized: "live.voice.title \(title)", bundle: .localized)
+                 : String(localized: "live.person.title \(title)", bundle: .localized))
+                .font(.system(size: 13, weight: .semibold))
+            TextField(MeetingCopy.t("live.voice.name"), text: $name)
+                .textFieldStyle(.roundedBorder)
+                .frame(width: 220)
+                .onSubmit(save)
+            Picker(MeetingCopy.t("people.role"), selection: $roleID) {
+                Text(MeetingCopy.t("people.role.none")).tag(String?.none)
+                ForEach(coordinator.roles) { role in Text(role.name).tag(Optional(role.id)) }
+            }
+            .frame(width: 220)
+            HStack {
+                Spacer()
+                Button(MeetingCopy.t("live.voice.save"), action: save)
+                    .keyboardShortcut(.defaultAction)
+                    .buttonStyle(.borderedProminent)
+                    .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+        }
+        .padding(14)
+    }
+
+    private func save() {
+        guard !name.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+        coordinator.editPerson(person, name: name, roleID: roleID)
+        editing = false
     }
 }

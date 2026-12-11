@@ -1,4 +1,5 @@
 import Foundation
+import SynthesisKit
 
 /// Someone the user said will be in a meeting, before or while it is recorded.
 ///
@@ -79,5 +80,26 @@ public enum ExpectedPeople {
 
     private static func hasVoice(_ person: ExpectedPerson, _ voiced: Set<UUID>) -> Bool {
         person.personID.map(voiced.contains) ?? false
+    }
+}
+
+extension ExpectedPeople {
+    /// An entry an agent gives for the list, "Lucía" or "Lucía (Tech Lead)": the name and,
+    /// when a trailing parenthesis holds one, the role as written.
+    public static func parse(_ entry: String) -> (name: String, role: String?) {
+        let trimmed = entry.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.hasSuffix(")"), let open = trimmed.lastIndex(of: "(") else { return (trimmed, nil) }
+        let name = trimmed[..<open].trimmingCharacters(in: .whitespaces)
+        let role = trimmed[trimmed.index(after: open)..<trimmed.index(before: trimmed.endIndex)]
+            .trimmingCharacters(in: .whitespaces)
+        guard !name.isEmpty else { return (trimmed, nil) }
+        return (name, role.isEmpty ? nil : role)
+    }
+
+    /// The catalogue's role an agent or the user named, by id or by name, ignoring case
+    /// and accents.
+    public static func role(_ text: String, in roles: [MeetingRole]) -> MeetingRole? {
+        let folded = MeetingStore.fold(text.trimmingCharacters(in: .whitespaces))
+        return roles.first { MeetingStore.fold($0.id) == folded } ?? roles.first { MeetingStore.fold($0.name) == folded }
     }
 }

@@ -45,12 +45,16 @@ public struct QuillTools: Sendable {
         end it), get_listening_status while it runs, then stop_listening or \
         wait_for_meeting, which return the saved meeting's id for get_transcript and \
         synthesize_meeting. Transcribing records other people: start it only when the user \
-        asked for it.
+        asked for it. A meeting can carry what the user wants from it — a description, goals \
+        and a focus (start_listening, set_meeting_context): steer by them. To follow a call \
+        live, call get_listening_status with since set to the next_since it returned last, \
+        so no line is missed. Focuses are the user's presets for reading a meeting \
+        (list_focuses, save_focus); a focus's live guidance says what to watch while it runs.
         """
 
     public var all: [Tool] {
-        [listMeetings, searchMeetings, getSynthesis, getTranscript, listFocuses, listProfiles, synthesizeMeeting, rewriteText,
-         listMeetingApps, startListening, getListeningStatus, stopListening, waitForMeeting]
+        [listMeetings, searchMeetings, getSynthesis, getTranscript, listFocuses, saveFocus, listProfiles, synthesizeMeeting,
+         rewriteText, listMeetingApps, startListening, getListeningStatus, setMeetingContext, stopListening, waitForMeeting]
     }
 
     // MARK: Stores
@@ -74,6 +78,35 @@ public struct QuillTools: Sendable {
         }
         return record
     }
+
+    /// A focus by id or name, as list_focuses shows it.
+    func focus(_ query: String, in store: MeetingStore) throws -> SynthesisFocus {
+        guard let match = store.focuses().first(where: { Self.same(query, $0.id) || Self.same(query, $0.name) }) else {
+            throw ToolError("No focus “\(query)”. list_focuses lists them.")
+        }
+        return match
+    }
+
+    /// The context arguments an agent may pass (start_listening, set_meeting_context), as a
+    /// change; the focus resolved to its id.
+    func contextChange(_ arguments: Arguments, store: @autoclosure () throws -> MeetingStore) throws -> ContextChange {
+        var change = ContextChange(
+            title: try arguments.optionalString("title"),
+            description: try arguments.optionalString("description"),
+            goals: try arguments.optionalStrings("goals"),
+            addGoals: try arguments.optionalStrings("add_goals"),
+            removeGoals: try arguments.optionalStrings("remove_goals"))
+        if let wanted = try arguments.optionalString("focus") {
+            change.focusID = wanted.trimmingCharacters(in: .whitespaces).isEmpty ? "" : try focus(wanted, in: try store()).id
+        }
+        return change
+    }
+
+    static let contextProperties: [String: JSONValue] = [
+        "description": Schema.string("What the meeting is about, in the user's words. Empty clears it."),
+        "goals": Schema.strings("What the user wants the meeting to reach, one per item (\"cerrar la fecha del piloto\"). Replaces the goals; at most 12."),
+        "focus": Schema.string("A focus id or name from list_focuses: what the meeting is read with, live and in its synthesis. Empty goes back to the user's default."),
+    ]
 
     // MARK: Reading meetings
 
@@ -223,6 +256,10 @@ public struct QuillTools: Sendable {
                 "",
             ]
             if page.isEmpty { lines[2] = "No turns from \(offset); the transcript has \(turns.count)." }
+            if let context = record.context, !context.isEmpty, offset == 0 {
+                let focus = context.focusID.flatMap { id in store.focuses().first { $0.id == id } }
+                lines.insert(contentsOf: context.agentLines(focus: focus), at: 2)
+            }
             for turn in page {
                 let role = roles[turn.label].flatMap { $0 }.map { " (\($0))" } ?? ""
                 lines.append("[\(Self.clock(turn.start))] \(turn.label)\(role): \(turn.text)")
@@ -275,10 +312,69 @@ public struct QuillTools: Sendable {
                 "- \(focus.id) · \(focus.name)"
                     + (focus.objective.isEmpty ? "" : "\n  Objective: \(focus.objective)")
                     + (focus.guidance.isEmpty ? "" : "\n  Guidance: \(focus.guidance)")
+                    + (focus.notes.isEmpty ? "" : "\n  User's guidance: \(focus.notes)")
+                    + (focus.live.isEmpty ? "" : "\n  Live guidance: \(focus.live)")
             }.joined(separator: "\n")
             return .text(text, structured: ["focuses": .array(focuses.map {
-                ["id": .string($0.id), "name": .string($0.name), "objective": .string($0.objective), "guidance": .string($0.guidance)]
+                ["id": .string($0.id), "name": .string($0.name), "objective": .string($0.objective), "guidance": .string($0.guidance),
+                 "notes": .string($0.notes), "live": .string($0.live)]
             })])
+        }
+    }
+
+    var saveFocus: Tool {
+        Tool(
+            name: "save_focus",
+            title: "Create or change a focus",
+            description: """
+                Creates one of the user's focuses — a preset for reading meetings (\"insights de producto\", \
+                \"entrevista con cliente\") — or changes one, built-in or not. A focus has a name, an objective \
+                in one line, the user's guidance for its synthesis and live guidance: what to watch while a \
+                meeting runs. Only what is passed changes. Quill's focus editor shows it at once.
+                """,
+            inputSchema: Schema.object([
+                "focus": Schema.string("A focus id or name from list_focuses, to change it. Omit to create a new one."),
+                "name": Schema.string("Its name. Required to create one."),
+                "objective": Schema.string("What a synthesis with it is for, in one line."),
+                "guidance": Schema.string("How its synthesis should read and what it should extract, in the user's words. Added to the focus's rules."),
+                "live_guidance": Schema.string("What to watch while a meeting runs (\"decisiones sin responsable\", \"dolores del cliente\")."),
+            ]),
+            annotations: Tool.Annotations(readOnly: false, idempotent: false, openWorld: false)
+        ) { arguments in
+            let store = try meetingStore()
+            let name = try arguments.optionalString("name")?.trimmingCharacters(in: .whitespacesAndNewlines)
+            var saved: SynthesisFocus
+            let created: Bool
+            if let wanted = try arguments.optionalString("focus") {
+                let found = try focus(wanted, in: store)
+                guard let stored = store.storedFocus(found.id) else { throw ToolError("No focus “\(wanted)”.") }
+                saved = stored
+                created = false
+            } else {
+                guard let name, !name.isEmpty else { throw ToolError.invalid("name", "is required to create a focus") }
+                if store.focuses().contains(where: { Self.same($0.name, name) }) {
+                    throw ToolError("There is already a focus called “\(name)”. Pass focus to change it.")
+                }
+                saved = SynthesisFocus(id: "custom-\(UUID().uuidString.prefix(8).lowercased())", name: name,
+                                       guidance: SynthesisFocus.customGuidance, weighting: SynthesisFocus.work.weighting)
+                created = true
+            }
+            if let name {
+                guard !name.isEmpty else { throw ToolError.invalid("name", "is empty") }
+                saved.name = String(name.prefix(60))
+            }
+            if let objective = try arguments.optionalString("objective") {
+                saved.objective = String(objective.trimmingCharacters(in: .whitespacesAndNewlines).prefix(200))
+            }
+            if let guidance = try arguments.optionalString("guidance") {
+                saved.notes = String(guidance.trimmingCharacters(in: .whitespacesAndNewlines).prefix(4_000))
+            }
+            if let live = try arguments.optionalString("live_guidance") {
+                saved.live = String(live.trimmingCharacters(in: .whitespacesAndNewlines).prefix(2_000))
+            }
+            try store.saveFocus(saved)
+            return .text("\(created ? "Created" : "Saved") the focus “\(saved.name)” (\(saved.id)).",
+                         structured: ["id": .string(saved.id), "name": .string(saved.name)])
         }
     }
 
@@ -376,15 +472,18 @@ public struct QuillTools: Sendable {
                 "language": Schema.string("The meeting's language as a locale (es_ES, en_US…). Default: the one in Quill's settings."),
                 "stop_when_call_ends": Schema.boolean("Stop and save on its own when the app leaves the call. Default false."),
                 "title": Schema.string("The meeting's name. Default: \"Reunión en <app>\"; the user can change it in the live panel."),
-                "participants": Schema.strings("Names of the people expected in the call. Quill links the ones it knows, proposes them for their voices and asks the user which voice is whom."),
-            ]),
+                "participants": Schema.strings("The people expected in the call, each a name with an optional role in parentheses: \"Lucía (Tech Lead)\", \"Andrés\". The role is one of Quill's roles by name or id; an unknown one is refused with the list. Quill links the people it knows, proposes them for their voices and asks the user which voice is whom."),
+            ].merging(Self.contextProperties) { $1 }),
             annotations: Tool.Annotations(readOnly: false, idempotent: false, openWorld: false)
         ) { arguments in
-            try await reply(to: .startListening(appID: try arguments.optionalString("app_id"),
-                                                language: try arguments.optionalString("language"),
-                                                stopWhenCallEnds: try arguments.optionalBool("stop_when_call_ends") ?? false,
-                                                title: try arguments.optionalString("title"),
-                                                participants: try arguments.optionalStrings("participants")))
+            var context = try contextChange(arguments, store: try meetingStore())
+            context.title = nil
+            return try await reply(to: .startListening(appID: try arguments.optionalString("app_id"),
+                                                       language: try arguments.optionalString("language"),
+                                                       stopWhenCallEnds: try arguments.optionalBool("stop_when_call_ends") ?? false,
+                                                       title: try arguments.optionalString("title"),
+                                                       participants: try arguments.optionalStrings("participants"),
+                                                       context: context.isEmpty ? nil : context))
         }
     }
 
@@ -392,13 +491,54 @@ public struct QuillTools: Sendable {
         Tool(
             name: "get_listening_status",
             title: "Get what Quill is transcribing",
-            description: "Whether Quill is transcribing, which app, for how long, the voices heard so far and the last lines, live. The final transcript, with voices separated and named, comes when the meeting is saved.",
+            description: """
+                Whether Quill is transcribing, which app, for how long, what the meeting is for (description, goals, \
+                focus and what to watch), the voices heard so far and the lines heard, live, each with its number. \
+                Without since, the last lines; with since, every line from that number on, and next_since for the \
+                next call: following a call that way misses nothing. Voices are provisional until the meeting is \
+                saved, when they are separated and named for good.
+                """,
             inputSchema: Schema.object([
-                "lines": Schema.integer("Last lines to include. Default 20.", minimum: 0, maximum: 80),
+                "lines": Schema.integer("Last lines to include when since is not given. Default 20.", minimum: 0, maximum: 80),
+                "since": Schema.integer("The first line number wanted: 0 for the whole meeting so far, or next_since from the previous call. At most 400 lines come per call.", minimum: 0),
             ]),
             annotations: Tool.Annotations(readOnly: true, openWorld: false)
         ) { arguments in
-            try await reply(to: .listeningStatus(lines: try arguments.optionalInt("lines", in: 0...80) ?? 20))
+            try await reply(to: .listeningStatus(lines: try arguments.optionalInt("lines", in: 0...80) ?? 20,
+                                                 since: try arguments.optionalInt("since", in: 0...Int.max)))
+        }
+    }
+
+    var setMeetingContext: Tool {
+        Tool(
+            name: "set_meeting_context",
+            title: "Set what a meeting is for",
+            description: """
+                Names a meeting and sets what it is for: a description, goals and the focus it is read with. \
+                Without meeting_id it changes the meeting Quill is transcribing now, which the user sees in the live \
+                panel; with one, a saved meeting, whose next synthesis uses it. Only what is passed changes. \
+                Quill must be open.
+                """,
+            inputSchema: Schema.object([
+                "meeting_id": Schema.string("A saved meeting's id from list_meetings, or \"latest\". Omit for the meeting being transcribed."),
+                "title": Schema.string("The meeting's name."),
+                "add_goals": Schema.strings("Goals to add to the ones it has."),
+                "remove_goals": Schema.strings("Goals to remove, by their number in the list or their exact words."),
+            ].merging(Self.contextProperties) { $1 }),
+            annotations: Tool.Annotations(readOnly: false, idempotent: true, openWorld: false)
+        ) { arguments in
+            var meetingID: UUID?
+            if let id = try arguments.optionalString("meeting_id") {
+                meetingID = try meeting(id, in: try meetingStore()).id
+            }
+            let change = try contextChange(arguments, store: try meetingStore())
+            guard !change.isEmpty else {
+                throw ToolError("Nothing to change: pass title, description, goals, add_goals, remove_goals or focus.")
+            }
+            if let goals = change.goals, goals.count > MeetingContext.maximumGoals {
+                throw ToolError.invalid("goals", "has \(goals.count) items; a meeting keeps at most \(MeetingContext.maximumGoals)")
+            }
+            return try await reply(to: .setMeetingContext(meetingID: meetingID, change: change))
         }
     }
 

@@ -185,6 +185,14 @@ do {
                 print("  \(k) marked: \(percent(Double(right) / Double(max(rest.count, 1)))) of the other \(rest.count) sentences with the right person")
             }
         }
+    case "blind":
+        // A voice holding two people, found with nothing marked and nobody known (2026-12-11).
+        var names = Array(arguments.dropFirst())
+        if names.isEmpty { names = ["c2-es", "c2-es-noise", "c4-similar", "c3-ami"] }
+        try await BlindSplitBench.run(cases: names, cache: cache, models: try modelsDirectory())
+    case "blind-real":
+        guard arguments.count > 1 else { throw BenchError("blind-real <meetings-data directory>") }
+        try BlindSplitBench.real(dataDirectory: URL(fileURLWithPath: arguments[1]))
     case "known":
         // S5: a voice holding two people the directory knows, split from their stored prints.
         guard arguments.count > 1 else { throw BenchError("known <case>") }

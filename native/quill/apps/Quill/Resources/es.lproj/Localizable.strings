@@ -510,7 +510,7 @@
 "live.discard" = "Descartar";
 "live.hide" = "Ocultar";
 "live.finish" = "Terminar";
-"live.voices.hint" = "Pulsa una voz para ponerle nombre y rol";
+"live.voices.hint" = "Pulsa una persona para ponerle nombre y rol";
 "live.voice.edit %@" = "Poner nombre y rol a %@";
 "live.voice.title %@" = "¿Quién es %@?";
 "live.voice.name" = "Nombre";
@@ -529,15 +529,19 @@
 "live.mic.mutedInApp %@" = "Estás silenciado en %@: no se transcribe lo que dices.";
 "live.mic.appReleased %@" = "%@ no está usando tu micrófono: no se transcribe lo que dices.";
 "live.mic.mutedInQuill" = "Has silenciado tu micro en Quill: no se transcribe lo que dices.";
-"live.voice.suggestion %@" = "¿%@?";
 "live.voice.suggestion.help %@ %@" = "%1$@ suena como %2$@: pulsa para ponerle su nombre";
 "live.expected.title" = "Participantes";
 "live.expected.add" = "Añadir";
-"live.expected.empty" = "¿Quién va a estar? Añádelos y Quill te preguntará qué voz es cada uno";
+"live.expected.empty" = "¿Quién va a estar? Añádelos con su rol y Quill te preguntará qué voz es cada uno";
 "live.expected.known" = "Quill ya conoce su voz";
 "live.expected.remove %@" = "Quitar a %@";
-"live.voice.who" = "¿Quién es?";
-"live.voice.who.for %@" = "¿Quién es %@?";
+"live.people.add" = "Persona";
+"live.person.pending" = "Aún no ha hablado";
+"live.person.title %@" = "Nombre y rol de %@";
+"live.person.new" = "Nuevo participante…";
+"live.person.edit" = "Cambiar nombre o rol…";
+"live.person.suggested %@" = "Es %@";
+"live.person.notSuggested %@" = "No es %@";
 "live.voice.notHeard" = "No se ha oído en la última pasada; conserva su nombre";
 "people.voice.who" = "¿Es alguien de los que esperabas?";
 "live.lost.me" = "Se ha perdido el audio de tu micrófono: reconectando…";
@@ -786,3 +790,16 @@
 "agents.log.refused" = "Rechazado";
 "agents.log.clear" = "Borrar registro";
 "agents.client.unknown" = "Un agente";
+
+/* Objetivos de la reunión en el panel en directo (J-31) */
+"live.goals.title" = "Objetivos";
+"live.goals.empty" = "¿Para qué es esta reunión? Añade objetivos y Claude se guiará por ellos";
+"live.goals.add" = "Objetivo";
+"live.goals.placeholder" = "Cerrar la fecha del piloto";
+"live.goals.remove %@" = "Quitar «%@»";
+"live.goals.about" = "De qué va";
+"live.goals.about.placeholder" = "Opcional: una o dos líneas de contexto";
+"live.goals.focus" = "Enfoque";
+"live.goals.focus.help" = "Con qué se lee la reunión, en directo y en su síntesis";
+"focus.live" = "Durante la reunión";
+"focus.live.help" = "Qué vigilar mientras se habla. Un agente que siga la llamada te lo señala.";

@@ -200,3 +200,39 @@ The people expected (`ExpectedPeople`): listed in the live panel, kept in the re
 proposed for a voice from `VoiceRecognition.expectedThreshold` (0.5; every pair of
 different voices measured so far is 0.47 or less), and offered on an unnamed voice as
 "¿Quién es?". Not measured on a real call yet: the owner's trial is the check.
+
+### 2026-12-11 — a voice holding two people, split with nothing marked (J-34)
+
+The field report: with women's voices, Quill "se confunde y mezcla en algunas ocasiones".
+S1 had dropped a blind split (raw cosine 2-means latched on a lone odd sentence: 17 + 1 on
+C4's merged women, 56 % right). What works is removing what every sentence of the voice
+shares first: the first principal component of the centred WeSpeaker prints, refined by
+2-means on the centred prints, splits C4's women 8 + 10 with 94 % of the sentences right.
+
+Deciding when the halves are two people (`Transcript.splittingMergedVoices`,
+`meeting-bench blind` and `blind-real`): only sentences of 2 s or more are weighed (shorter
+prints are noise; the measured short ones follow the nearer half afterwards). Each half
+needs 4 such sentences and 20 s. Then either the halves are clearly two (both at least
+0.65 tight, tighter than alike by 0.12) or two alike voices (both at least 0.84 tight,
+centres at most 0.84 alike; a single person's tight halves stay at 0.88 or more).
+
+Measured against the owner's 17 meetings with prints, by mixing two different people of
+the same meeting into one voice:
+
+| Test | Result |
+|---|---|
+| Voices of one person split (0 wanted) | **0 of 52** |
+| Two people, 15 + 15 sentences | 71 of 71 found, halves follow the people 90–100 % |
+| Two people, 8 + 8 / 5 + 5 | 69 of 71 / 61 of 71 |
+| Unbalanced, 20 + 6 | 49 of 54 |
+| Hardest real pair (two women of the same meeting) | found, 96 % |
+| C4's alike women (bench) | split; sentences with their voice's main person 75.0 → 91.7 % |
+| C2, C2-noise | no split |
+
+End to end (`Scripts/meetings-agent.sh c4-similar`, the case played in a stand-in call app
+and transcribed by the debug Quill): 4 of 4 voices (3 before), confusion 7.5 % (49.4 % the
+same morning), 92.7 % of the words to the right person; 21 of 21 agent checks.
+
+The half with more speech keeps the voice's label, and its name if the user gave one live.
+Not covered: the live panel (the split runs when the meeting ends), and two people on one
+microphone in a room.

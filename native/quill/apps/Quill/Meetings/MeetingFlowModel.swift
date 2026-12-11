@@ -167,7 +167,8 @@ final class MeetingFlowModel {
         self.record = record
         self.coordinator = coordinator
         self.step = step
-        focusID = coordinator.preferences.defaultFocusID
+        // The focus the meeting was set to be read with (J-31), else the user's default.
+        focusID = record.context?.focusID ?? coordinator.preferences.defaultFocusID
         modelChoice = SynthesisModelChoice.matching(coordinator.preferences.modelSelection) ?? .fidelity
         reload()
         showLatestResult()
@@ -810,7 +811,7 @@ final class MeetingFlowModel {
             let outcome = try await Synthesizer(provider: provider, model: selection.model, contextTokens: context ?? nil)
                 .synthesize(transcript: record.transcript.rendered(), focus: focus, participants: participants,
                             outputLanguage: readerLanguage, user: record.transcript.names["me"] ?? store.ownName(),
-                            userVoice: record.transcript.names["me"] ?? "Yo")
+                            userVoice: record.transcript.names["me"] ?? "Yo", context: record.context)
             let synthesis = SynthesisRecord(
                 focusID: focus.id, focusName: focus.name,
                 model: "\(selection.provider.rawValue):\(selection.model.rawValue)",
@@ -847,6 +848,17 @@ final class MeetingFlowModel {
         persist()
         onRenamed(trimmed)
         coordinator.countUsage("meetings_renamed", 1)
+    }
+
+    /// A name and context an agent set for this meeting while its window is open (J-31):
+    /// written through here so the window's copy is the one saved.
+    func replaceContext(title: String, context: MeetingContext?) {
+        let renamed = title != record.title
+        record.title = title
+        record.context = context
+        if let focus = context?.focusID, focuses.contains(where: { $0.id == focus }) { focusID = focus }
+        persist()
+        if renamed { onRenamed(title) }
     }
 
     private func persist() {

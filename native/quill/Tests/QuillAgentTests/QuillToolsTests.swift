@@ -182,6 +182,72 @@ struct QuillToolsTests {
         await #expect(throws: ToolError.self) { try await run(tools.getListeningStatus, ["lines": 500]) }
     }
 
+    @Test("what a meeting is for reaches the app: goals and focus at the start, changes live or on a saved meeting, lines since a number")
+    func meetingContext() async throws {
+        let fixture = try fixture()
+        let asked = Asked()
+        let tools = QuillTools(dataDirectory: fixture.directory) { request in
+            asked.set(request)
+            return AgentReply(text: "ok", details: ["next_since": "12"])
+        }
+        _ = try await run(tools.startListening, ["title": "Pilot", "description": "Pilot review",
+                                                 "goals": .array([.string("Close the date")]), "focus": "acta de producto"])
+        #expect(asked.request == .startListening(appID: nil, language: nil, stopWhenCallEnds: false, title: "Pilot",
+                                                 context: ContextChange(description: "Pilot review", goals: ["Close the date"],
+                                                                        focusID: "work")))
+        _ = try await run(tools.getListeningStatus, ["since": 12])
+        #expect(asked.request == .listeningStatus(lines: 20, since: 12))
+        _ = try await run(tools.setMeetingContext, ["add_goals": .array([.string("Agree the price")]),
+                                                    "remove_goals": .array([.string("1")])])
+        #expect(asked.request == .setMeetingContext(meetingID: nil, change: ContextChange(addGoals: ["Agree the price"],
+                                                                                          removeGoals: ["1"])))
+        _ = try await run(tools.setMeetingContext, ["meeting_id": "latest", "focus": ""])
+        #expect(asked.request == .setMeetingContext(meetingID: fixture.meetingID, change: ContextChange(focusID: "")))
+        await #expect(throws: ToolError.self) { try await run(tools.setMeetingContext) }
+        await #expect(throws: ToolError.self) { try await run(tools.setMeetingContext, ["focus": "nothing like it"]) }
+        await #expect(throws: ToolError.self) {
+            try await run(tools.setMeetingContext, ["goals": .array((1...13).map { .string("Goal \($0)") })])
+        }
+    }
+
+    @Test("a context change replaces, removes by number or words, adds within the cap, and checks the focus")
+    func contextChange() throws {
+        var context = MeetingContext()
+        context.add(goals: ["Date", "Price", "Team"])
+        let removed = ContextChange(addGoals: ["Scope"], removeGoals: ["2", "team"]).applied(to: context, focusIDs: ["work"])
+        #expect((try? removed.get())?.goals.map(\.text) == ["Date", "Scope"])
+        let replaced = try ContextChange(description: "  New  ", goals: ["One"], focusID: "work")
+            .applied(to: context, focusIDs: ["work"]).get()
+        #expect(replaced.description == "New")
+        #expect(replaced.goals.map(\.text) == ["One"])
+        #expect(replaced.focusID == "work")
+        #expect(throws: ContextError.self) { try ContextChange(removeGoals: ["9"]).applied(to: context, focusIDs: []).get() }
+        #expect(throws: ContextError.self) { try ContextChange(focusID: "nope").applied(to: context, focusIDs: ["work"]).get() }
+        let full = ContextChange(addGoals: (1...10).map { "Goal \($0)" }).applied(to: context, focusIDs: [])
+        #expect(throws: ContextError.self) { try full.get() }
+        #expect((try? ContextChange(focusID: "").applied(to: MeetingContext(focusID: "work"), focusIDs: []).get())?.focusID == nil)
+    }
+
+    @Test("a focus is created and changed through the agent, a built-in keeps its shipped name, and its live guidance is listed")
+    func savingFocuses() async throws {
+        let fixture = try fixture()
+        let tools = QuillTools(dataDirectory: fixture.directory)
+        let created = try await run(tools.saveFocus, ["name": "Product insights", "objective": "What users need",
+                                                      "live_guidance": "Pains and requests, with who said them"])
+        let id = try #require(created.structured?["id"]?.stringValue)
+        #expect(id.hasPrefix("custom-"))
+        await #expect(throws: ToolError.self) { try await run(tools.saveFocus, ["name": "product INSIGHTS"]) }
+        await #expect(throws: ToolError.self) { try await run(tools.saveFocus, ["objective": "no name"]) }
+        _ = try await run(tools.saveFocus, ["focus": "work", "live_guidance": "Decisions without an owner"])
+        let listed = text(try await run(tools.listFocuses))
+        #expect(listed.contains("- \(id) · Product insights\n  Objective: What users need"))
+        #expect(listed.contains("Live guidance: Pains and requests, with who said them"))
+        #expect(listed.contains("Live guidance: Decisions without an owner"))
+        let store = try MeetingStore(directory: fixture.directory.appendingPathComponent("meetings-data"))
+        #expect(store.storedFocus("work")?.name == SynthesisFocus.work.name)
+        #expect(store.storedFocus("work")?.guidance == SynthesisFocus.work.guidance)
+    }
+
     @Test("after an update the app hangs up, and the agent is told to reconnect")
     func reconnectAfterUpdate() async throws {
         let fixture = try fixture()
@@ -199,7 +265,7 @@ struct QuillToolsTests {
     func annotations() {
         let tools = QuillTools(dataDirectory: URL(fileURLWithPath: "/tmp"))
         #expect(tools.all.filter { !$0.annotations.readOnly }.map(\.name)
-                == ["synthesize_meeting", "rewrite_text", "start_listening", "stop_listening"])
+                == ["save_focus", "synthesize_meeting", "rewrite_text", "start_listening", "set_meeting_context", "stop_listening"])
         #expect(tools.all.filter { $0.annotations.openWorld }.count == 2)
     }
 

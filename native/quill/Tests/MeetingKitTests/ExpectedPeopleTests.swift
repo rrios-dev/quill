@@ -1,6 +1,7 @@
 import Foundation
 import ListenKit
 import Testing
+import SynthesisKit
 @testable import MeetingKit
 
 /// The people the user lists before or during a meeting (`ExpectedPeople`, J-30).
@@ -60,5 +61,28 @@ struct ExpectedPeopleTests {
         object["expected"] = nil
         data = try JSONSerialization.data(withJSONObject: object)
         #expect(try JSONDecoder().decode(MeetingRecord.self, from: data).expected == nil)
+    }
+}
+
+@Suite("Listed people with their role")
+struct ExpectedRoleTests {
+    @Test("an entry may carry its role in a trailing parenthesis")
+    func parsing() {
+        #expect(ExpectedPeople.parse("Lucy (Tech Lead)") == ("Lucy", "Tech Lead"))
+        #expect(ExpectedPeople.parse("  Andrew  ") == ("Andrew", nil))
+        #expect(ExpectedPeople.parse("Mary Ann (client) ") == ("Mary Ann", "client"))
+        // Empty parentheses carry no role; a parenthesis alone is a name.
+        #expect(ExpectedPeople.parse("Peter ()") == ("Peter", nil))
+        #expect(ExpectedPeople.parse("(Tech Lead)") == ("(Tech Lead)", nil))
+    }
+
+    @Test("a role is found by id or by name, ignoring case and accents")
+    func lookup() {
+        let roles = [MeetingRole(id: "tech-lead", name: "Tech Lead", summary: ""),
+                     MeetingRole(id: "support", name: "Sóporte", summary: "")]
+        #expect(ExpectedPeople.role("tech lead", in: roles)?.id == "tech-lead")
+        #expect(ExpectedPeople.role("TECH-LEAD", in: roles)?.id == "tech-lead")
+        #expect(ExpectedPeople.role("soporte", in: roles)?.id == "support")
+        #expect(ExpectedPeople.role("Designer", in: roles) == nil)
     }
 }

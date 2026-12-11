@@ -201,6 +201,16 @@ struct FocusEditorView: View {
                 Text(MeetingCopy.t("focus.guidance.help")).font(.caption).foregroundStyle(.secondary)
             }
             Section {
+                TextEditor(text: $model.draft.live)
+                    .font(.system(size: 13))
+                    .frame(minHeight: 70)
+                Button(MeetingCopy.t("focus.save")) { model.saveDraft() }
+            } header: {
+                Text(MeetingCopy.t("focus.live"))
+            } footer: {
+                Text(MeetingCopy.t("focus.live.help")).font(.caption).foregroundStyle(.secondary)
+            }
+            Section {
                 Text(MeetingCopy.t("focus.invariants")).font(.system(size: 12)).foregroundStyle(.secondary)
             } header: {
                 Text(MeetingCopy.t("focus.invariants.title"))

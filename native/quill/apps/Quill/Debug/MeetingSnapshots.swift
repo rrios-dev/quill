@@ -77,13 +77,20 @@ enum MeetingSnapshots {
         await settle()
         await snap("live-voices", meetings.debugLiveWindow)
         meetings.debugMicrophoneMuted(nil)
-        // Named before anyone spoke, with the people expected (J-30): Diego is asked
-        // about on the unnamed voice, Andrés was not heard in the last pass.
+        // Named before anyone spoke, with the people expected and their roles (J-30, J-32):
+        // one row, Diego and Pablo not heard yet, Andrés not heard in the last pass.
         meetings.debugSuggestLiveVoice("speaker-3", as: "Marta", roleID: "support")
-        meetings.debugExpected(title: "Revisión de la entrega", names: ["Lucía", "Andrés", "Diego", "Pablo"],
+        meetings.debugExpected(title: "Revisión de la entrega",
+                               people: [("Lucía", "tech-lead"), ("Andrés", "product-owner"), ("Diego", "engineer"), ("Pablo", nil)],
                                notHeard: "speaker-2")
         await settle()
         await snap("live-expected", meetings.debugLiveWindow)
+        // What the meeting is for (J-31): a focus and two goals, as an agent or the user sets them.
+        meetings.setLiveFocus("client")
+        meetings.addLiveGoal("Cerrar la fecha del piloto")
+        meetings.addLiveGoal("Acordar quién lleva la migración")
+        await settle()
+        await snap("live-goals", meetings.debugLiveWindow)
         meetings.debugCollapseLive()
         await settle()
         await snap("live-orb", meetings.debugLiveWindow)
